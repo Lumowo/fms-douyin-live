@@ -974,6 +974,14 @@
               </div>
             </div>
 
+            <label class="mt">播报密度</label>
+            <select id="narratorLevel">
+              <option value="important">重要 · 宣战、灭国、同盟、内乱（推荐）</option>
+              <option value="major">只看大局 · 只念宣战、灭国、国都陷落</option>
+              <option value="all">全部 · 连贸易协定都念，信息量大但啰嗦</option>
+            </select>
+            <div class="hint mt">震撼级事件（宣战、灭国）会插到队头，不等满间隔就开口；同类事件连刷只念一条。</div>
+
             <label class="mt">语音引擎</label>
             <select id="narratorBackend">
               <option value="edge">Edge 神经语音 · 音质好，联网即用，无需下载</option>
@@ -1432,6 +1440,7 @@ function applyNarratorConfig(cfg) {
   document.getElementById('narratorGap').value = String(cfg.eventGap ?? 8);
   document.getElementById('narratorMacro').value = String(cfg.macroInterval ?? 180);
   document.getElementById('narratorSpeed').value = String(cfg.speed ?? 1);
+  document.getElementById('narratorLevel').value = cfg.narrateLevel || 'important';
   document.getElementById('narratorBackend').value = cfg.ttsBackend || 'edge';
   document.getElementById('narratorEdgeVoice').value = cfg.edgeVoice || 'zh-CN-YunxiNeural';
   document.getElementById('narratorFallback').checked = cfg.ttsFallback !== false;
@@ -1464,6 +1473,7 @@ async function saveNarrator() {
     volume: Number(document.getElementById('narratorVolume').value),
     macroInterval: Number(document.getElementById('narratorMacro').value),
     eventGap: Number(document.getElementById('narratorGap').value),
+    narrateLevel: document.getElementById('narratorLevel').value,
     ttsBackend: document.getElementById('narratorBackend').value,
     edgeVoice: document.getElementById('narratorEdgeVoice').value,
     ttsFallback: document.getElementById('narratorFallback').checked,

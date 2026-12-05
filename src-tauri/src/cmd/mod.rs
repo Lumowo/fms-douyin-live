@@ -596,6 +596,7 @@ pub async fn api_narrator_set(
     volume: Option<f64>,
     macro_interval: Option<f64>,
     event_gap: Option<f64>,
+    narrate_level: Option<String>,
     tts_backend: Option<String>,
     edge_voice: Option<String>,
     tts_fallback: Option<bool>,
@@ -633,6 +634,12 @@ pub async fn api_narrator_set(
             }
             if let Some(v) = speed {
                 n.speed = v;
+            }
+            if let Some(v) = narrate_level {
+                let key = v.trim().to_ascii_lowercase();
+                if matches!(key.as_str(), "all" | "important" | "major") {
+                    n.narrate_level = key;
+                }
             }
             if let Some(v) = tts_backend {
                 let key = v.trim().to_ascii_lowercase();

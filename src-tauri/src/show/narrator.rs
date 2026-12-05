@@ -77,6 +77,9 @@ pub struct NarrateItem {
     /// 事件类型（快讯才有）
     pub source: String,
     pub time: i64,
+    /// 重要度 0/1/2，决定插队、间隔与丢弃顺序
+    #[serde(default)]
+    pub tier: u8,
 }
 
 #[derive(Default)]
@@ -93,6 +96,9 @@ pub struct NarratorRuntime {
     generation: Option<String>,
     last_spoken_at: i64,
     last_macro_at: i64,
+    /// 上一条播出去的事件类型与时间，用于压掉同类型刷屏
+    last_source: String,
+    last_source_at: i64,
     /// 正在合成 / 播放
     pub speaking: bool,
     pub last_error: Option<String>,
@@ -156,6 +162,41 @@ const EVENT_WHITELIST: &[&str] = &[
     "trade_agreement_signed",
 ];
 
+// ═══════════════════════════════════════════════════════════════
+// 播报分级
+//
+// 21 种事件全都「同等重要」是直播里最伤节奏的事：贸易协定和灭国抢同一个话筒，
+// 观众等到的是流水账。这里给每种事件分三档，配合「播报密度」过滤，
+// 并且让重要事件能插到队头、能压缩间隔。
+// ═══════════════════════════════════════════════════════════════
+
+/// 2 = 震撼（改朝换代级）、1 = 要事、0 = 普通
+fn tier_of(kind: &str, important: bool) -> u8 {
+    if important {
+        return 2;
+    }
+    match kind {
+        "nation_destroyed" | "capital_fallen" | "capital_fall_civil_war" | "war_declared"
+        | "civil_war_started" | "vassal_rebellion_started" | "war_ended" => 2,
+        "nation_founded" | "nation_restored" | "peace_settled" | "state_reformed"
+        | "dynasty_changed" | "leader_died" | "rebellion_started" | "alliance_formed"
+        | "alliance_dissolved" | "vassal_established" | "election_held" | "leader_appointed" => 1,
+        _ => 0,
+    }
+}
+
+/// 播报密度对应的最低档位
+fn min_tier(level: &str) -> u8 {
+    match level {
+        "all" => 0,
+        "major" => 2,
+        _ => 1,
+    }
+}
+
+/// 同一类事件在这个窗口内只播一条（连续宣战刷屏时保一条，别念成流水账）
+const SAME_KIND_WINDOW_MS: i64 = 6000;
+
 fn prefix_for(kind: &str) -> &'static str {
     match kind {
         "war_declared" => "战火燃起，",
@@ -180,10 +221,13 @@ fn tone_for(kind: &str) -> &'static str {
     }
 }
 
-fn should_narrate(event: &Value) -> bool {
+fn should_narrate(event: &Value, level: &str) -> bool {
     let important = event.get("important").and_then(|v| v.as_bool()).unwrap_or(false);
     let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
-    important || EVENT_WHITELIST.contains(&kind)
+    if !important && !EVENT_WHITELIST.contains(&kind) {
+        return false;
+    }
+    tier_of(kind, important) >= min_tier(level)
 }
 
 fn ensure_sentence(text: &str) -> String {
@@ -206,14 +250,33 @@ fn build_event_item(event: &Value) -> Option<NarrateItem> {
         return None;
     }
     let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let important = event.get("important").and_then(|v| v.as_bool()).unwrap_or(false);
     Some(NarrateItem {
         id,
         kind: "event".to_string(),
         text: format!("{}{}", prefix_for(&kind), text),
         tone: tone_for(&kind).to_string(),
-        source: kind,
+        source: kind.clone(),
         time: now_ms(),
+        tier: tier_of(&kind, important),
     })
+}
+
+/// 插入待播队列：重要的排前面（同级保持先来先播）。
+fn enqueue(pending: &mut VecDeque<NarrateItem>, item: NarrateItem) {
+    let pos = pending.iter().position(|q| q.tier < item.tier);
+    match pos {
+        Some(index) => pending.insert(index, item),
+        None => pending.push_back(item),
+    }
+    // 队列满了丢最不重要的那条，而不是丢最早的——宁可漏报贸易协定，也别漏报灭国
+    while pending.len() > PENDING_LIMIT {
+        if let Some((index, _)) = pending.iter().enumerate().min_by_key(|(i, q)| (q.tier, *i)) {
+            pending.remove(index);
+        } else {
+            break;
+        }
+    }
 }
 
 fn build_macro_text(snapshot: &Value) -> Option<String> {
@@ -322,7 +385,6 @@ async fn tick(state: &Arc<AppState>) {
         }
     };
 
-    let mut fresh: Vec<NarrateItem> = Vec::new();
     {
         let mut rt = state.narrator.lock().unwrap();
         if !rt.seeded {
@@ -340,31 +402,47 @@ async fn tick(state: &Arc<AppState>) {
                     continue;
                 }
                 rt.remember(id);
-                if !should_narrate(event) {
+                if !should_narrate(event, &cfg.narrate_level) {
                     continue;
                 }
-                if let Some(item) = build_event_item(event) {
-                    fresh.push(item);
+                let Some(item) = build_event_item(event) else { continue };
+                // 同类型刷屏只保一条：连续宣战、连续同盟不至于念成流水账
+                if item.tier < 2 {
+                    let same_in_queue = rt.pending.iter().any(|q| q.source == item.source);
+                    let same_recent = rt.last_source == item.source
+                        && now_ms() - rt.last_source_at < SAME_KIND_WINDOW_MS;
+                    if same_in_queue || same_recent {
+                        continue;
+                    }
                 }
-            }
-        }
-        for item in fresh {
-            rt.pending.push_back(item);
-            while rt.pending.len() > PENDING_LIMIT {
-                rt.pending.pop_front();
+                enqueue(&mut rt.pending, item);
             }
         }
     }
 
-    // 快讯优先：两条之间至少间隔 event_gap 秒
+    // 快讯优先：间隔按重要度打折，震撼级事件不等满 gap（宣战要立刻开口）
     let gap = (cfg.event_gap.max(1) as i64) * 1000;
     let next_event = {
         let mut rt = state.narrator.lock().unwrap();
-        if !rt.pending.is_empty() && now_ms() - rt.last_spoken_at >= gap {
+        let ready = rt
+            .pending
+            .front()
+            .map(|q| {
+                let wait = if q.tier >= 2 {
+                    (gap / 3).max(1200)
+                } else {
+                    gap
+                };
+                now_ms() - rt.last_spoken_at >= wait
+            })
+            .unwrap_or(false);
+        if ready {
             let item = rt.pending.pop_front();
-            if item.is_some() {
+            if let Some(ref it) = item {
                 rt.speaking = true;
                 rt.last_spoken_at = now_ms();
+                rt.last_source = it.source.clone();
+                rt.last_source_at = now_ms();
             }
             item
         } else {
@@ -398,6 +476,7 @@ async fn tick(state: &Arc<AppState>) {
                     tone: "calm".to_string(),
                     source: String::new(),
                     time: now_ms(),
+                    tier: 0,
                 };
                 {
                     let mut rt = state.narrator.lock().unwrap();
@@ -467,6 +546,7 @@ pub async fn preview(state: &Arc<AppState>, text: String) -> Result<NarrateItem,
         tone: "test".to_string(),
         source: String::new(),
         time: now_ms(),
+        tier: 2,
     };
     {
         let mut rt = state.narrator.lock().unwrap();
@@ -493,5 +573,69 @@ pub async fn preview(state: &Arc<AppState>, text: String) -> Result<NarrateItem,
 /// 清空已播解说列表（不动配置）。
 pub fn clear(state: &Arc<AppState>) {
     state.narrator.lock().unwrap().items.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn ev(kind: &str, important: bool) -> Value {
+        json!({ "id": format!("e-{kind}-{important}"), "type": kind, "text": kind, "important": important })
+    }
+
+    #[test]
+    fn tier_grades_events() {
+        assert_eq!(tier_of("war_declared", false), 2, "宣战是震撼级");
+        assert_eq!(tier_of("nation_destroyed", false), 2, "灭国是震撼级");
+        assert_eq!(tier_of("alliance_formed", false), 1, "同盟是要事");
+        assert_eq!(tier_of("trade_agreement_signed", false), 0, "贸易协定是普通");
+        assert_eq!(tier_of("trade_agreement_signed", true), 2, "游戏标了 important 就抬到最高");
+    }
+
+    #[test]
+    fn level_filters_by_tier() {
+        // all：三种都播
+        assert!(should_narrate(&ev("trade_agreement_signed", false), "all"));
+        assert!(should_narrate(&ev("alliance_formed", false), "all"));
+        assert!(should_narrate(&ev("war_declared", false), "all"));
+        // important（默认）：贸易协定不播
+        assert!(!should_narrate(&ev("trade_agreement_signed", false), "important"));
+        assert!(should_narrate(&ev("alliance_formed", false), "important"));
+        // major：只播震撼级
+        assert!(!should_narrate(&ev("alliance_formed", false), "major"));
+        assert!(should_narrate(&ev("war_declared", false), "major"));
+    }
+
+    #[test]
+    fn whitelist_still_applies() {
+        assert!(!should_narrate(&ev("something_unknown", false), "all"));
+        assert!(should_narrate(&ev("something_unknown", true), "all"));
+    }
+
+    #[test]
+    fn queue_puts_big_news_first_and_drops_smallest() {
+        let mk = |id: &str, tier: u8, source: &str| NarrateItem {
+            id: id.to_string(),
+            kind: "event".to_string(),
+            text: id.to_string(),
+            tone: "calm".to_string(),
+            source: source.to_string(),
+            time: 0,
+            tier,
+        };
+        let mut q: VecDeque<NarrateItem> = VecDeque::new();
+        enqueue(&mut q, mk("trade", 0, "trade_agreement_signed"));
+        enqueue(&mut q, mk("ally", 1, "alliance_formed"));
+        enqueue(&mut q, mk("war", 2, "war_declared"));
+        assert_eq!(q.front().map(|i| i.id.as_str()), Some("war"), "宣战要插到队头");
+
+        // 塞满后，被丢掉的应该是最不重要的那条
+        for n in 0..PENDING_LIMIT + 3 {
+            enqueue(&mut q, mk(&format!("war{n}"), 2, "war_declared"));
+        }
+        assert_eq!(q.len(), PENDING_LIMIT);
+        assert!(q.iter().all(|i| i.tier == 2), "普通事件应被挤出去，而不是把宣战挤掉");
+    }
 }
 
