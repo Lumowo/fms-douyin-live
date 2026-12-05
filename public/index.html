@@ -444,6 +444,23 @@
   #boardRows .bt-crown { color: var(--accent-strong); font-size: 10px; margin-right: 3px; }
   #boardRows .bt-num { color: var(--muted); }
   #boardRows .bt-num.zero { color: var(--faint); }
+
+  /* 开战公投票数条 */
+  .vote-tally { display: flex; flex-direction: column; gap: 5px; }
+  .vote-tally .vt-opt {
+    position: relative; display: flex; justify-content: space-between; gap: 10px;
+    padding: 4px 9px; border-radius: 6px; overflow: hidden;
+    font-size: 12.5px; border: 1px solid var(--line-strong);
+  }
+  .vote-tally .vt-fill {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    background: rgba(138, 81, 25, .1); transition: width .35s ease;
+  }
+  .vote-tally .vt-name { position: relative; color: var(--text); }
+  .vote-tally .vt-vote { position: relative; color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+  .vote-tally .vt-note { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+  .vote-tally .vt-note.good { color: #2f7a3e; }
+  .vote-tally .vt-note.bad { color: #b8392c; }
   #nations > .empty {
     width: 100%;
     border: 1px dashed var(--line-strong);
@@ -796,6 +813,7 @@
           <button class="card-tab" data-card-tab="comment">模拟弹幕</button>
           <button class="card-tab" data-card-tab="like">模拟点赞</button>
           <button class="card-tab" data-card-tab="map">地图</button>
+          <button class="card-tab" data-card-tab="vote">开战公投</button>
         </div>
         <div class="tab-cards">
         <div class="card tab-card" data-card-panel="gift">
@@ -868,6 +886,30 @@
             <button class="btn primary full mt" id="mapLoad">加载选中存档</button>
             <div id="mapResult" class="hint mt"></div>
             <div class="hint mt">加载后会清空当前观众归属，观众需重新发送「加入 势力名」。</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="vote">
+            <div class="card-head"><h2>开战公投</h2><span class="hint" id="votePhase">未开票</span></div>
+            <div class="row">
+              <div class="grow">
+                <label>时长（秒）</label>
+                <input id="voteSeconds" type="number" value="60" min="15" max="600" />
+              </div>
+              <div class="grow">
+                <label>选项数</label>
+                <input id="voteLimit" type="number" value="6" min="2" max="10" />
+              </div>
+            </div>
+            <div class="row mt">
+              <button class="btn primary grow" id="voteOpen">开票</button>
+              <button class="btn grow" id="voteCloseApply">结算并宣战</button>
+              <button class="btn grow" id="voteCloseOnly">只公布</button>
+              <button class="btn grow" id="voteCancel">取消</button>
+            </div>
+            <div class="hint mt">
+              由当前第一名（霸主）下手；观众发「投 序号」或「投 势力名」，一人一票，先投为准。
+            </div>
+            <div id="voteTally" class="vote-tally mt"><div class="empty">没有进行中的投票</div></div>
           </div>
         </div>
       </section>
@@ -1974,6 +2016,81 @@ function setupBoardPanel() {
   setInterval(() => { if (boardTabActive()) loadBoard(); }, 4000);
 }
 
+/* ---------- 开战公投（控制台） ---------- */
+function renderVoteTally(v) {
+  const box = document.getElementById('voteTally');
+  const phase = document.getElementById('votePhase');
+  if (!box) return;
+
+  if (!v || !v.voteId) {
+    if (phase) phase.textContent = '未开票';
+    box.innerHTML = '<div class="empty">没有进行中的投票</div>';
+    return;
+  }
+
+  if (phase) phase.textContent = v.active
+    ? `进行中 · 还剩 ${Math.max(0, Math.ceil((v.remainingMs || 0) / 1000))} 秒`
+    : '已结算';
+
+  const choices = Array.isArray(v.choices) ? v.choices.slice().sort((a, b) => (b.votes || 0) - (a.votes || 0)) : [];
+  const max = Math.max(1, ...choices.map((c) => c.votes || 0));
+  const rows = choices.map((c, i) => {
+    const pct = Math.round(((c.votes || 0) / max) * 100);
+    return `<div class="vt-opt"><span class="vt-fill" style="width:${pct}%"></span>` +
+      `<span class="vt-name">${i + 1}. ${escapeHtml(c.name)}</span>` +
+      `<span class="vt-vote">${c.votes || 0} 票</span></div>`;
+  }).join('');
+
+  let note = '';
+  const settled = v.settled || null;
+  if (!v.active && settled) {
+    const cls = settled.applied ? 'good' : (settled.winner ? 'bad' : '');
+    note = `<div class="vt-note ${cls}">${escapeHtml(settled.note || (settled.winner ? `票最多：${settled.winner.name}` : '没人投票'))}</div>`;
+  } else {
+    note = `<div class="vt-note">${escapeHtml(v.attackerName || '')} 下手 · 共 ${v.totalVotes || 0} 票</div>`;
+  }
+
+  box.innerHTML = rows + note;
+}
+
+async function loadVoteTally() {
+  try {
+    renderVoteTally(await tauriInvoke('api_vote_state'));
+  } catch {
+    /* 静默：投票状态读不到不影响其他面板 */
+  }
+}
+
+async function voteAction(cmd, args) {
+  try {
+    const result = await tauriInvoke(cmd, args);
+    if (result && result.ok === false && result.error) {
+      const box = document.getElementById('voteTally');
+      if (box) box.innerHTML = `<div class="vt-note bad">${escapeHtml(result.error)}</div>`;
+    }
+    await loadVoteTally();
+  } catch (err) {
+    console.error('FMS: 投票操作失败', err);
+  }
+}
+
+function setupVotePanel() {
+  const open = document.getElementById('voteOpen');
+  if (!open) return;
+
+  open.onclick = () => {
+    const seconds = Number(document.getElementById('voteSeconds').value) || 60;
+    const limit = Number(document.getElementById('voteLimit').value) || 6;
+    voteAction('api_vote_open', { seconds, limit });
+  };
+  document.getElementById('voteCloseApply').onclick = () => voteAction('api_vote_close', { apply: true });
+  document.getElementById('voteCloseOnly').onclick = () => voteAction('api_vote_close', { apply: false });
+  document.getElementById('voteCancel').onclick = () => voteAction('api_vote_cancel', {});
+
+  loadVoteTally();
+  setInterval(loadVoteTally, 1500);
+}
+
 loadState();
 loadGifts();
 loadChanges();
@@ -1983,6 +2100,7 @@ loadNarratorConfig();
 setInterval(loadState, 3000);
 setInterval(loadGifts, 10000);
 setupBoardPanel();
+setupVotePanel();
 </script>
 </body>
 </html>

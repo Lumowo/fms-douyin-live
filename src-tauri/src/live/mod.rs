@@ -2,6 +2,7 @@
 //! 命令层与抖音监听共用这里的实现。
 
 pub mod rules;
+pub mod vote;
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -134,6 +135,36 @@ pub async fn handle_comment(
 ) -> Value {
     let viewer = if viewer_id.trim().is_empty() { "mock-user" } else { viewer_id.trim() };
     let name = if display_name.trim().is_empty() { "观众" } else { display_name.trim() };
+
+    // 开战公投优先：投票期间「投 X」不再当成加入势力
+    if state.vote.active() {
+        if let Some(arg) = vote::parse_vote(text) {
+            let (message, ok, ignored) = match state.vote.cast(viewer, &arg) {
+                vote::Cast::Accepted { name: target, votes, .. } => {
+                    (format!("{name} 投「{target}」（{votes} 票）"), true, false)
+                }
+                vote::Cast::Duplicate { name: target, .. } => {
+                    (format!("{name} 已经投过「{target}」，一人一票"), true, true)
+                }
+                vote::Cast::Unknown => (
+                    format!("{name} 想投「{arg}」，但不在选项里（发「投 序号」或「投 势力名」）"),
+                    false,
+                    true,
+                ),
+                vote::Cast::Closed => (format!("{name} 的票来晚了，这场投票已经结束"), false, true),
+            };
+            let mut event = FmsEvent::new("vote", message.clone())
+                .with_viewer(name)
+                .with_text(text)
+                .with_ok(ok);
+            if ignored {
+                event = event.with_ignored();
+            }
+            state.push_event(event);
+            return json!({ "ok": ok, "vote": true, "message": message });
+        }
+    }
+
     let keywords = state.config_snapshot().join_keywords;
 
     let Some(join_name) = parse_join_name(&keywords, text) else {

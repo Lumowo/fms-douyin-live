@@ -169,6 +169,37 @@
     to { transform: none; }
   }
 
+  /* 开战公投：只在有投票时出现，压在列表上方 */
+  #voteBar {
+    flex: 0 0 auto;
+    margin: 0 0 8px;
+    padding: 7px 9px 8px;
+    border-radius: 8px;
+    background: rgba(224, 184, 114, .12);
+    border: 1px solid rgba(224, 184, 114, .32);
+  }
+  #voteBar.hidden { display: none; }
+  #voteBar .vb-top {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+    font-size: 13px; font-weight: 700; color: #f0cd8b;
+  }
+  #voteBar .vb-top .vb-time { font-size: 11px; font-weight: 500; color: rgba(240, 205, 139, .7); font-variant-numeric: tabular-nums; }
+  #voteBar .vb-opt {
+    position: relative; display: flex; justify-content: space-between; gap: 8px;
+    margin-top: 4px; padding: 2px 6px; border-radius: 5px;
+    font-size: 12px; color: #f6f1e7; overflow: hidden;
+  }
+  #voteBar .vb-opt .vb-fill {
+    position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px;
+    background: rgba(224, 184, 114, .26); transition: width .35s ease;
+  }
+  #voteBar .vb-opt .vb-name { position: relative; }
+  #voteBar .vb-opt .vb-vote { position: relative; color: rgba(240, 205, 139, .9); font-variant-numeric: tabular-nums; }
+  #voteBar .vb-opt .vb-vote.lead { color: #ffd894; font-weight: 700; }
+  #voteBar .vb-note { margin-top: 5px; font-size: 11.5px; color: rgba(255, 255, 255, .55); }
+  #voteBar .vb-note.good { color: #9ee0a8; }
+  #voteBar .vb-note.bad { color: #ff9d92; }
+
   #empty {
     flex: 1 1 auto;
     display: flex;
@@ -221,6 +252,7 @@
     <button class="close" id="closeOverlay" title="关闭（Esc）">✕</button>
   </div>
   <div id="warn">游戏未连接</div>
+  <div id="voteBar" class="hidden"></div>
 
   <div id="empty">等待观众互动…</div>
   <div id="changeList"></div>
@@ -257,7 +289,7 @@ function isShown(e) {
   if (!e || !e.id) return false;
   if (e.ignored || e.duplicate) return false;
   if (e.kind === 'like') return !!e.milestone && e.ok !== false;
-  return e.kind === 'join' || e.kind === 'gift' || e.kind === 'test';
+  return e.kind === 'join' || e.kind === 'gift' || e.kind === 'test' || e.kind === 'vote';
 }
 
 function appendEvent(e) {
@@ -302,6 +334,64 @@ async function loadStatus() {
     warn.classList.add('on');
   }
 }
+
+// ── 开战公投条：有票就显示，结算后把结果留 20 秒 ──
+const voteBar = document.getElementById('voteBar');
+let voteHideAt = 0;
+
+function renderVote(v) {
+  if (!v || !v.voteId) {
+    voteBar.classList.add('hidden');
+    return;
+  }
+  if (!v.active) {
+    if (!voteHideAt) voteHideAt = Date.now() + 20000;
+    if (Date.now() > voteHideAt) {
+      voteBar.classList.add('hidden');
+      return;
+    }
+  } else {
+    voteHideAt = 0;
+  }
+
+  const choices = Array.isArray(v.choices) ? v.choices.slice().sort((a, b) => (b.votes || 0) - (a.votes || 0)) : [];
+  const max = Math.max(1, ...choices.map((c) => c.votes || 0));
+  const rows = choices.slice(0, 3).map((c, i) => {
+    const pct = Math.round(((c.votes || 0) / max) * 100);
+    return `<div class="vb-opt"><span class="vb-fill" style="width:${pct}%"></span>` +
+      `<span class="vb-name">${esc(c.name)}</span>` +
+      `<span class="vb-vote${i === 0 && c.votes ? ' lead' : ''}">${c.votes || 0} 票</span></div>`;
+  }).join('');
+
+  const head = v.active
+    ? `<div class="vb-top"><span>${esc(v.question || '开战公投')}</span>` +
+      `<span class="vb-time">${Math.max(0, Math.ceil((v.remainingMs || 0) / 1000))} 秒</span></div>`
+    : `<div class="vb-top"><span>${esc(v.question || '开战公投')}</span>` +
+      `<span class="vb-time">已结算 · 共 ${v.totalVotes || 0} 票</span></div>`;
+
+  const settled = v.settled || null;
+  let note;
+  if (!v.active && settled) {
+    const cls = settled.applied ? 'good' : (settled.winner ? 'bad' : '');
+    note = `<div class="vb-note ${cls}">${esc(settled.note || (settled.winner ? `票最多：${settled.winner.name}` : '没人投票'))}</div>`;
+  } else {
+    note = '<div class="vb-note">发「投 序号」或「投 势力名」，一人一票</div>';
+  }
+
+  voteBar.innerHTML = head + rows + note;
+  voteBar.classList.remove('hidden');
+}
+
+async function loadVote() {
+  try {
+    renderVote(await tauriInvoke('api_vote_state'));
+  } catch {
+    /* 投票不是必需，读不到就静默 */
+  }
+}
+
+loadVote();
+setInterval(loadVote, 1200);
 
 let resize = null;
 

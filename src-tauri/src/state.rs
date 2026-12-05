@@ -480,6 +480,8 @@ pub struct AppState {
     pub board: crate::world::board::Board,
     /// 观众互动配额
     pub rules: crate::live::rules::Rules,
+    /// 开战公投
+    pub vote: crate::live::vote::Vote,
 }
 
 impl AppState {
@@ -531,6 +533,7 @@ impl AppState {
             tts: Mutex::new(crate::show::tts::TtsRuntime::default()),
             board: crate::world::board::Board::new(),
             rules: crate::live::rules::Rules::with_defaults(),
+            vote: crate::live::vote::Vote::new(),
         });
         state.push_event(FmsEvent::new("system", "FMS 互动台已就绪"));
         state

@@ -818,6 +818,116 @@ pub async fn api_nation_detail(
     }))
 }
 
+// ═══════════════════════════════════════════════════════════════
+// 开战公投
+// ═══════════════════════════════════════════════════════════════
+
+/// 开票：选项取势力盘前 N 名（去掉霸主自己），霸主 = 当前第一名。
+#[tauri::command]
+pub async fn api_vote_open(
+    state: State<'_, std::sync::Arc<AppState>>,
+    seconds: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Value, String> {
+    let st = state.inner().clone();
+    let cards = match st.board.cards(&st.game.bridge, 0, &[]).await {
+        Ok(cards) => cards,
+        Err(err) => return Ok(json!({ "ok": false, "error": err })),
+    };
+    let Some(attacker) = cards.first().cloned() else {
+        return Ok(json!({ "ok": false, "error": "盘面为空，读不到势力" }));
+    };
+    let limit = limit.unwrap_or(6).clamp(2, 10);
+    let choices: Vec<crate::live::vote::Choice> = cards
+        .iter()
+        .filter(|c| c.id != attacker.id)
+        .take(limit)
+        .map(|c| crate::live::vote::Choice { nation_id: c.id, name: c.name.clone() })
+        .collect();
+    let seconds = seconds.unwrap_or(60).clamp(15, 600);
+    let question = format!("{} 该打谁？", attacker.name);
+
+    match st.vote.open(question.clone(), attacker.id, attacker.name.clone(), choices, seconds) {
+        Ok(snap) => {
+            st.push_event(
+                FmsEvent::new("vote", format!("开票：{question}（{seconds} 秒内发「投 序号」或「投 势力名」）"))
+                    .with_ok(true),
+            );
+            Ok(json!({ "ok": true, "vote": snap }))
+        }
+        Err(err) => Ok(json!({ "ok": false, "error": err })),
+    }
+}
+
+/// 结算：票最多者被霸主宣战。`apply=false` 只公布不动手。
+#[tauri::command]
+pub async fn api_vote_close(
+    state: State<'_, std::sync::Arc<AppState>>,
+    apply: Option<bool>,
+) -> Result<Value, String> {
+    let st = state.inner().clone();
+    let plan = match st.vote.close() {
+        Ok(Some(plan)) => plan,
+        Ok(None) => return Ok(json!({ "ok": true, "vote": Value::Null, "note": "当前没有投票" })),
+        Err(err) => return Ok(json!({ "ok": false, "error": err })),
+    };
+
+    let winner_id = plan.get("winner").and_then(|w| w.get("nationId")).and_then(|v| v.as_u64());
+    let winner_name = plan
+        .get("winner")
+        .and_then(|w| w.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let attacker_id = plan.get("attackerId").and_then(|v| v.as_u64()).unwrap_or(0);
+    let attacker_name = plan
+        .get("attackerName")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let mut applied = false;
+    let note = match (winner_id, apply.unwrap_or(true)) {
+        (None, _) => "这场没人投票，什么都没发生".to_string(),
+        (Some(_), false) => format!("公投结果：打 {winner_name}（只公布，未执行）"),
+        (Some(target), true) => {
+            if !st.connected.load(Ordering::SeqCst) {
+                "游戏未连接，公投结果没能执行".to_string()
+            } else {
+                let result = st.game.declare_war_on(attacker_id, target).await;
+                applied = result.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                if applied {
+                    let _ = crate::world::camera::focus(&st.game.bridge, "nation", target).await;
+                    format!("公投通过：{attacker_name} 对 {winner_name} 宣战")
+                } else {
+                    format!(
+                        "公投通过，但宣战没成功：{}",
+                        result.get("error").and_then(|v| v.as_str()).unwrap_or("未知原因")
+                    )
+                }
+            }
+        }
+    };
+
+    st.vote.annotate(applied, &note);
+    st.push_event(FmsEvent::new("vote", note.clone()).with_ok(applied));
+    Ok(json!({ "ok": true, "applied": applied, "note": note, "vote": st.vote.snapshot() }))
+}
+
+/// 票数快照（叠加层每秒读一次）。
+#[tauri::command]
+pub fn api_vote_state(state: State<'_, std::sync::Arc<AppState>>) -> Value {
+    state.vote.snapshot()
+}
+
+/// 中途取消，不计票也不算结果。
+#[tauri::command]
+pub fn api_vote_cancel(state: State<'_, std::sync::Arc<AppState>>) -> Value {
+    state.vote.clear();
+    state.push_event(FmsEvent::new("vote", "投票已取消").with_ok(true));
+    json!({ "ok": true })
+}
+
 /// 盘面 + 时钟 + 就绪状态，主播面板一次拿全。
 #[tauri::command]
 pub async fn api_board_snapshot(state: State<'_, std::sync::Arc<AppState>>) -> Result<Value, String> {

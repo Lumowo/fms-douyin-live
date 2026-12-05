@@ -175,6 +175,21 @@ const JS_TARGETED: &str = r#"(async () => {
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 })()"#;
 
+/// 指定目标宣战：投票结算用——目标是票数定的，不能像 targeted 那样随机挑。
+const JS_WAR_ON: &str = r#"(async () => {
+  try {
+    __NOTICE_FN__
+    const host = window.host; const nationId = __NATION_ID__; const targetId = __TARGET_ID__;
+    const r = await host.editor.editObject({ type: 'nation_action', action: 'declare-war', nationId, targetId });
+    if (r && r.changed) {
+      const ds = host.getDisplayState();
+      const t = (ds.nations || []).find((n) => n.id === targetId);
+      return { ok: true, value: { targetId, targetName: (t && t.name) || '' } };
+    }
+    return { ok: false, error: noticeText(r && r.notice) || '游戏没有接受这次宣战' };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+})()"#;
+
 /// 目标来自渲染帧（附庸/贸易关系）
 const JS_FRAME_TARGETED: &str = r#"(async () => {
   try {
@@ -469,6 +484,15 @@ impl GameService {
             .replace("__EMPTY__", empty)
             .replace("__REJECT__", reject);
         self.wrap(expr, fail).await
+    }
+
+    /// 指定目标宣战（开战公投结算用）。
+    pub async fn declare_war_on(&self, nation_id: u64, target_id: u64) -> Value {
+        let expr = JS_WAR_ON
+            .replace("__NOTICE_FN__", NOTICE_FN)
+            .replace("__NATION_ID__", &nation_id.to_string())
+            .replace("__TARGET_ID__", &target_id.to_string());
+        self.wrap(expr, "宣战失败").await
     }
 
     async fn frame_targeted(&self, nation_id: u64, action_key: &str, pool: &str, empty: &str, reject: &str, fail: &str) -> Value {
