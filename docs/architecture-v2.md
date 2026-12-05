@@ -92,3 +92,27 @@ $env:CARGO_TARGET_DIR = "E:\bc\fms-douyin-live\src-tauri\target"
 ```
 
 当前状态：`cargo check` 通过，0 error / 0 warning。
+
+## 六、P1 第一批改动（已完成）
+
+| 改动 | 位置 | 说明 |
+|---|---|---|
+| 礼物配额闸门 | `live/mod.rs::execute_gift` | 执行前过一次 `rules.guard(观众, 动作, 势力, 数量)`，拒绝时只发一条 `throttled` 事件，不打扰游戏 |
+| 动作键映射 | `live/rules.rs::key_of` | `placeArmy→army`、`declareWar→war`… 让规则表用短键，配置好读 |
+| 点赞累计跳档 | `state.rs` + `live/mod.rs::handle_like` | 个人点赞跨档发兵：100→1 支、300→2 支、600→3 支、1000→5 支，每档只发一次，仍受冷却约束 |
+| 镜头联动 | `live/mod.rs` + `world/camera.rs` | 只在 9 个「看得见」的动作生效后切镜头；慢变量（腐化、贸易）不抢画面；`focusOnAction` 可关 |
+| 旧配置兼容 | `state.rs` | 老 `config.json` 没有 `ladder` 字段时用内置跳档表，不会退化成单档 |
+
+配置片段：
+
+```json
+"likeReward": {
+  "threshold": 100,
+  "cooldownSeconds": 60,
+  "ladder": [{ "at": 100, "army": 1 }, { "at": 300, "army": 2 },
+             { "at": 600, "army": 3 }, { "at": 1000, "army": 5 }]
+},
+"focusOnAction": true
+```
+
+**为什么 16 个动作还没全搬进 intent 通道**：这些动作的 JS 模板里混着「挑目标」和「改世界」两件事，拆开必须逐条对着真游戏验证（比如「试 3 个目标直到成功」的语义、notice 键）。没有实测就重写等于把已验证的东西换成未验证的，等游戏跑起来再迁移更划算。

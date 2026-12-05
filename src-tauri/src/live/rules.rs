@@ -13,6 +13,32 @@ use serde_json::{json, Value};
 
 const VIEWER_WINDOW: Duration = Duration::from_secs(60);
 
+/// 动作（catalog 里的驼峰键）→ 规则表里的短键。
+/// 规则表用短键，是为了配置好读；未知动作原样返回，`check` 会放行。
+pub fn key_of(action: &str) -> &'static str {
+    match action {
+        "placeArmy" => "army",
+        "lowerCorruption" => "corruption",
+        "inciteRebellion" => "rebellion",
+        "declareWar" => "war",
+        "ceasefire" => "ceasefire",
+        "alliance" => "alliance",
+        "vassalize" => "vassalize",
+        "annex" => "annex",
+        "civilWar" => "civilWar",
+        "expand" => "expand",
+        "tradeAgreement" => "tradeAgreement",
+        "cancelTrade" => "cancelTrade",
+        "exitAlliance" => "exitAlliance",
+        "dissolveAlliance" => "dissolveAlliance",
+        "releaseVassal" => "releaseVassal",
+        "independence" => "independence",
+        "join" => "join",
+        "likeBonus" => "likeBonus",
+        _ => "misc",
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionLimit {

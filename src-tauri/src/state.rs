@@ -45,6 +45,8 @@ pub struct Config {
     pub like_reward: LikeRewardConfig,
     pub auto_start_game: bool,
     pub narrator: NarratorConfig,
+    /// 观众动作生效后，是否把镜头切到该国（节目效果；镜头接口不可用时静默跳过）
+    pub focus_on_action: bool,
 }
 
 impl Default for Config {
@@ -64,6 +66,7 @@ impl Default for Config {
             like_reward: LikeRewardConfig::default(),
             auto_start_game: false,
             narrator: NarratorConfig::default(),
+            focus_on_action: true,
         }
     }
 }
@@ -90,13 +93,47 @@ pub struct ArmyConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LikeRewardConfig {
+    /// 旧版单档阈值：`ladder` 为空时才用它
     pub threshold: i64,
     pub cooldown_seconds: i64,
+    /// 累计跳档：个人点赞每跨过一档，按该档兵力奖励一次（越往后越重）
+    #[serde(default = "default_like_ladder")]
+    pub ladder: Vec<LikeTier>,
+}
+
+/// 老配置文件没有 `ladder` 字段时用它，而不是退化成空表
+fn default_like_ladder() -> Vec<LikeTier> {
+    vec![
+        LikeTier { at: 100, army: 1.0 },
+        LikeTier { at: 300, army: 2.0 },
+        LikeTier { at: 600, army: 3.0 },
+        LikeTier { at: 1000, army: 5.0 },
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LikeTier {
+    /// 个人累计点赞数
+    pub at: u64,
+    /// 该档奖励的军队数量
+    pub army: f64,
+}
+
+impl Default for LikeTier {
+    fn default() -> Self {
+        Self { at: 0, army: 1.0 }
+    }
 }
 
 impl Default for LikeRewardConfig {
     fn default() -> Self {
-        Self { threshold: 100, cooldown_seconds: 60 }
+        Self {
+            threshold: 100,
+            cooldown_seconds: 60,
+            // 一档轻、四档重：点赞是免费动作，靠后档拉长观众停留时间
+            ladder: default_like_ladder(),
+        }
     }
 }
 
@@ -521,10 +558,16 @@ impl AppState {
     /// 点赞奖励的视图对象（阈值最少 1，冷却非负）
     pub fn like_reward_view(&self) -> Value {
         let (threshold, cooldown_seconds) = self.like_reward_cfg();
+        let ladder: Vec<Value> = self
+            .like_ladder()
+            .into_iter()
+            .map(|(at, army)| json!({ "at": at, "army": army }))
+            .collect();
         json!({
             "threshold": threshold,
             "cooldownSeconds": cooldown_seconds,
             "cooldownMs": cooldown_seconds * 1000,
+            "ladder": ladder,
         })
     }
 
@@ -533,6 +576,24 @@ impl AppState {
         let threshold = if cfg.threshold > 0 { cfg.threshold as u64 } else { 100 };
         let cooldown_seconds = if cfg.cooldown_seconds >= 0 { cfg.cooldown_seconds } else { 60 };
         (threshold, cooldown_seconds)
+    }
+
+    /// 点赞跳档表：(累计点赞数, 该档奖励兵力)，按 `at` 升序。
+    /// `ladder` 未配置时回落到旧版单档 `threshold`。
+    pub fn like_ladder(&self) -> Vec<(u64, f64)> {
+        let cfg = self.config.lock().unwrap().like_reward.clone();
+        let mut tiers: Vec<(u64, f64)> = cfg
+            .ladder
+            .iter()
+            .filter(|t| t.at > 0)
+            .map(|t| (t.at, if t.army > 0.0 { t.army } else { 1.0 }))
+            .collect();
+        if tiers.is_empty() {
+            let (threshold, _) = self.like_reward_cfg();
+            tiers.push((threshold, 1.0));
+        }
+        tiers.sort_by_key(|(at, _)| *at);
+        tiers
     }
 
     pub fn push_event(&self, event: FmsEvent) {

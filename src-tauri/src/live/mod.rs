@@ -302,6 +302,22 @@ fn fmt1(value: f64) -> String {
     }
 }
 
+/// 观众能在画面上看见变化的动作：国旗色块、军团图标、交战标记会变
+fn is_visible_action(action: &str) -> bool {
+    matches!(
+        action,
+        "placeArmy"
+            | "declareWar"
+            | "ceasefire"
+            | "alliance"
+            | "vassalize"
+            | "expand"
+            | "annex"
+            | "civilWar"
+            | "inciteRebellion"
+    )
+}
+
 fn is_unknown_error(message: &str) -> bool {
     let lower = message.to_lowercase();
     lower.contains("cdp") || lower.contains("断开") || lower.contains("timeout") || lower.contains("超时")
@@ -408,9 +424,37 @@ pub async fn execute_gift(
         count: config.army_count(),
         unit_key: config.army.unit_key.clone(),
     };
+
+    // 配额闸门：「每分钟几次」「这个势力刚被操作过没有」「单次数量上限」
+    let rule_key = crate::live::rules::key_of(&action);
+    let amount = opts.count.max(1.0).round() as u32;
+    if let crate::live::rules::Verdict::Deny(reason) =
+        state.rules.guard(viewer, rule_key, Some(member.nation_id), amount)
+    {
+        let message = format!("{name} 想{intent}，但{reason}");
+        state.push_event(
+            FmsEvent::new(kind, message.clone())
+                .with_viewer(name)
+                .with_gift_id(&payload.gift_id)
+                .with_ok(false)
+                .with_ignored(),
+        );
+        return json!({ "ok": false, "ignored": true, "throttled": true, "error": message });
+    }
+
     let result = state.game.execute(&action, member.nation_id, &opts).await;
 
     let ok = result.get("ok") == Some(&Value::Bool(true));
+
+    // 镜头联动：只在「看得见」的动作上切镜头，慢变量（腐化、贸易）不抢画面
+    if ok && config.focus_on_action && is_visible_action(&action) {
+        let st = state.clone();
+        let nation_id = member.nation_id;
+        tokio::spawn(async move {
+            // 镜头接口不可用时会自己失败返回，不影响主流程
+            let _ = crate::world::camera::focus(&st.game.bridge, "nation", nation_id).await;
+        });
+    }
     let skipped = result.get("skipped") == Some(&Value::Bool(true));
     let error_text = result.get("error").and_then(|v| v.as_str()).unwrap_or_default().to_string();
     let unknown = !ok && is_unknown_error(&error_text);
@@ -561,12 +605,15 @@ pub async fn execute_gift(
 // 点赞 / 点赞奖励
 // ═══════════════════════════════════════════════════════════════
 
-/// 累计点赞，返回总点赞数；跨过个人阈值时入队增兵奖励。
+/// 累计点赞，返回总点赞数；跨过个人档位时入队增兵奖励。
 pub fn handle_like(state: &Arc<AppState>, viewer_id: &str, display_name: &str, count: u64) -> u64 {
     let count = count.max(1);
     let now = crate::state::now_ms();
-    let (threshold, cooldown_seconds) = state.like_reward_cfg();
+    let (_, cooldown_seconds) = state.like_reward_cfg();
     let cooldown_ms = cooldown_seconds * 1000;
+    let ladder = state.like_ladder();
+    // 落在第几档（0 = 还没到第一档）
+    let tier_of = |n: u64| ladder.iter().filter(|(at, _)| n >= *at).count();
 
     let mut likes = state.likes.lock().unwrap();
     likes.total += count;
@@ -588,13 +635,15 @@ pub fn handle_like(state: &Arc<AppState>, viewer_id: &str, display_name: &str, c
         flush = Some((burst, likes.total));
     }
 
-    let crossed = threshold > 0 && current / threshold > before / threshold;
-    let mut milestone = false;
-    if crossed {
+    // 跨档才奖励，且受冷却约束；一档只奖一次
+    let before_tier = tier_of(before);
+    let after_tier = tier_of(current);
+    let mut reward: Option<(u64, f64)> = None;
+    if after_tier > before_tier {
         if let Some(entry) = likes.by_viewer.get_mut(viewer) {
             if now - entry.last_milestone_at >= cooldown_ms {
                 entry.last_milestone_at = now;
-                milestone = true;
+                reward = ladder.get(after_tier - 1).copied();
             }
         }
     }
@@ -610,13 +659,13 @@ pub fn handle_like(state: &Arc<AppState>, viewer_id: &str, display_name: &str, c
                 .with_total(total_at_flush),
         );
     }
-    if milestone {
+    if let Some((tier_at, army)) = reward {
         let st = state.clone();
         let viewer = viewer.to_string();
         let who = display_name.to_string();
         let future = state.queue.push(move || {
             let st = st.clone();
-            async move { like_reward(&st, &viewer, &who, personal, threshold).await }
+            async move { like_reward(&st, &viewer, &who, personal, tier_at, army).await }
         });
         tokio::spawn(future);
     }
@@ -628,13 +677,14 @@ async fn like_reward(
     viewer_id: &str,
     display_name: &str,
     total_likes: u64,
-    threshold: u64,
+    tier_at: u64,
+    army: f64,
 ) -> Value {
     let Some(member) = state.membership.lock().unwrap().get(viewer_id) else {
         state.push_event(
             FmsEvent::new(
                 "like",
-                format!("{display_name} 点赞达 {threshold}（个人 {total_likes}），但未加入势力，跳过奖励"),
+                format!("{display_name} 点赞达 {tier_at}（个人 {total_likes}），但未加入势力，跳过奖励"),
             )
             .with_viewer(display_name)
             .with_ok(true)
@@ -657,7 +707,7 @@ async fn like_reward(
     }
 
     if state.game.is_nation_alive(member.nation_id, false).await == Some(false) {
-        let message = format!("{display_name} 点赞达 {threshold}，但「{}」已灭亡，跳过奖励", member.nation_name);
+        let message = format!("{display_name} 点赞达 {tier_at}，但「{}」已灭亡，跳过奖励", member.nation_name);
         state.push_event(
             FmsEvent::new("like", message.clone())
                 .with_viewer(display_name)
@@ -669,7 +719,7 @@ async fn like_reward(
 
     let config = state.config_snapshot();
     let opts = ExecOpts {
-        count: config.army_count(),
+        count: army,
         unit_key: config.army.unit_key.clone(),
     };
     let result = state.game.execute("placeArmy", member.nation_id, &opts).await;
@@ -678,7 +728,7 @@ async fn like_reward(
         let dead = is_dead_error_text(reason)
             && state.game.is_nation_alive(member.nation_id, true).await == Some(false);
         let message = if dead {
-            format!("{display_name} 点赞达 {threshold}，但「{}」已灭亡，跳过奖励", member.nation_name)
+            format!("{display_name} 点赞达 {tier_at}，但「{}」已灭亡，跳过奖励", member.nation_name)
         } else {
             format!("{display_name} 点赞奖励执行失败：{reason}")
         };
@@ -697,16 +747,20 @@ async fn like_reward(
         .filter(|value| !value.is_empty())
         .unwrap_or("默认兵种")
         .to_string();
+    let army_text = fmt1(army);
     state.record_change(
         display_name,
         &member.nation_name,
         "likeBonus",
-        &format!("点赞满 {threshold}，增兵 1 支（{unit}）"),
+        &format!("点赞满 {tier_at}，增兵 {army_text} 支（{unit}）"),
     );
     state.push_event(
         FmsEvent::new(
             "like",
-            format!("{display_name} 点赞满 {threshold}，为「{}」增兵 1 支（{unit}）", member.nation_name),
+            format!(
+                "{display_name} 点赞满 {tier_at}，为「{}」增兵 {army_text} 支（{unit}）",
+                member.nation_name
+            ),
         )
         .with_viewer(display_name)
         .with_ok(true)

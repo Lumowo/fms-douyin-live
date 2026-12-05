@@ -275,13 +275,16 @@ pub async fn api_like_reward(
 
     let snapshot = {
         let mut cfg = state.config.lock().unwrap();
-        cfg.like_reward = crate::state::LikeRewardConfig { threshold, cooldown_seconds: cooldown };
+        // 保留用户已配的跳档表，这里只改基础阈值与冷却
+        let ladder = cfg.like_reward.ladder.clone();
+        cfg.like_reward =
+            crate::state::LikeRewardConfig { threshold, cooldown_seconds: cooldown, ladder };
         cfg.clone()
     };
     state.save_config(&snapshot);
     state.push_event(FmsEvent::new(
         "system",
-        format!("点赞奖励已更新：每 {threshold} 赞增兵 1 支，冷却 {cooldown} 秒"),
+        format!("点赞奖励已更新：基础阈值 {threshold} 赞、冷却 {cooldown} 秒（按跳档表发兵）"),
     ));
     Ok(json!({ "ok": true, "likeReward": state.like_reward_view() }))
 }
