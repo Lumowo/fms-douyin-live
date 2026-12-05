@@ -1,0 +1,739 @@
+//! 互动处理：连接保活、加入势力、礼物动作、点赞奖励。
+//! 命令层与抖音监听共用这里的实现。
+
+pub mod rules;
+
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use unicode_normalization::UnicodeNormalization;
+
+use crate::world::catalog;
+use crate::world::{ExecOpts, Nation};
+use crate::membership::{normalize_name, JoinOutcome};
+use crate::state::{AppState, FmsEvent};
+
+// ═══════════════════════════════════════════════════════════════
+// 连接保活 / 世界代号
+// ═══════════════════════════════════════════════════════════════
+
+/// 与旧版 ensureConnected 一致：已连接则探活，未连接则重连并广播状态。
+pub async fn ensure_connected(state: &Arc<AppState>) -> bool {
+    let bridge = &state.game.bridge;
+    if bridge.is_connected().await {
+        if bridge.eval("!!window.host").await.is_ok() {
+            sync_generation(state).await;
+            state.connected.store(true, Ordering::SeqCst);
+            return true;
+        }
+        bridge.disconnect().await;
+    }
+    if bridge.connect().await.is_err() {
+        if state.connected.swap(false, Ordering::SeqCst) {
+            state.push_event(FmsEvent::new("system", "游戏连接已断开").with_ok(false));
+        }
+        return false;
+    }
+    if !state.connected.swap(true, Ordering::SeqCst) {
+        state.push_event(FmsEvent::new("system", "已连接游戏").with_ok(true));
+    }
+    sync_generation(state).await;
+    true
+}
+
+/// 拉取世界代号；发生切换时清空观众归属并提示重新加入。
+pub async fn sync_generation(state: &Arc<AppState>) {
+    let Ok(generation) = state.game.bridge.eval("window.host.generationToken ?? null").await else {
+        return;
+    };
+    if generation.is_null() {
+        return;
+    }
+    let previous = state.generation.lock().unwrap().clone();
+    let mut notice = None;
+    if let Some(previous) = previous.as_ref() {
+        if previous != &generation {
+            state.membership.lock().unwrap().clear();
+            notice = Some(format!(
+                "检测到世界已切换（generation {} → {}），已清空观众归属，请重新发送「加入 势力名」",
+                generation_text(previous),
+                generation_text(&generation)
+            ));
+        }
+    }
+    *state.generation.lock().unwrap() = Some(generation);
+    if let Some(message) = notice {
+        state.push_event(FmsEvent::new("system", message).with_ok(false));
+    }
+}
+
+fn generation_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn generation_mismatch(member: &Option<Value>, current: &Option<Value>) -> bool {
+    match (member, current) {
+        (Some(a), Some(b)) => a != b,
+        _ => false,
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 评论加入
+// ═══════════════════════════════════════════════════════════════
+
+/// 「加入 势力名」解析；返回势力名（已做 NFKC 归一化前的原文）
+pub fn parse_join_name(keywords: &[String], text: &str) -> Option<String> {
+    let normalized: String = text.nfkc().collect();
+    let normalized = normalized.trim();
+    let fallback = ["加入".to_string()];
+    let keywords = if keywords.is_empty() { &fallback[..] } else { keywords };
+    for keyword in keywords {
+        let kw: String = keyword.nfkc().collect();
+        if let Some(rest) = normalized.strip_prefix(kw.as_str()) {
+            let name = rest.trim();
+            if !name.is_empty() {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
+enum NationLookup {
+    Found(Nation),
+    Ambiguous(usize),
+    Missing,
+}
+
+fn find_nation_by_name(nations: &[Nation], raw_name: &str) -> NationLookup {
+    let target = normalize_name(raw_name);
+    if target.is_empty() {
+        return NationLookup::Missing;
+    }
+    let matches: Vec<&Nation> = nations
+        .iter()
+        .filter(|nation| normalize_name(&nation.name) == target)
+        .collect();
+    match matches.len() {
+        0 => NationLookup::Missing,
+        1 => NationLookup::Found(matches[0].clone()),
+        count => NationLookup::Ambiguous(count),
+    }
+}
+
+pub async fn handle_comment(
+    state: &Arc<AppState>,
+    viewer_id: &str,
+    display_name: &str,
+    text: &str,
+) -> Value {
+    let viewer = if viewer_id.trim().is_empty() { "mock-user" } else { viewer_id.trim() };
+    let name = if display_name.trim().is_empty() { "观众" } else { display_name.trim() };
+    let keywords = state.config_snapshot().join_keywords;
+
+    let Some(join_name) = parse_join_name(&keywords, text) else {
+        state.push_event(
+            FmsEvent::new("comment", format!("弹幕：{text}"))
+                .with_viewer(name)
+                .with_text(text)
+                .with_ok(true),
+        );
+        return json!({ "ok": true, "ignored": true });
+    };
+
+    if !state.connected.load(Ordering::SeqCst) {
+        let message = format!("{name} 想加入「{join_name}」，但游戏未连接");
+        state.push_event(
+            FmsEvent::new("join", message.clone())
+                .with_viewer(name)
+                .with_text(text)
+                .with_ok(false),
+        );
+        return json!({ "ok": false, "error": message });
+    }
+
+    let nations = match state.game.list_nations(true).await {
+        Ok(nations) => nations,
+        Err(err) => {
+            let message = format!("{name} 想加入「{join_name}」，但读取势力列表出错：{err}");
+            state.push_event(
+                FmsEvent::new("join", message.clone())
+                    .with_viewer(name)
+                    .with_text(text)
+                    .with_ok(false),
+            );
+            return json!({ "ok": false, "error": message });
+        }
+    };
+
+    let nation = match find_nation_by_name(&nations, &join_name) {
+        NationLookup::Found(nation) => nation,
+        lookup => {
+            let why = match lookup {
+                NationLookup::Ambiguous(count) => format!("有 {count} 个同名势力，无法确定"),
+                _ => "找不到这个势力，只能加入已有势力".to_string(),
+            };
+            let message = format!("{name} 想加入「{join_name}」，但{why}");
+            state.push_event(
+                FmsEvent::new("join", message.clone())
+                    .with_viewer(name)
+                    .with_text(text)
+                    .with_ok(false),
+            );
+            return json!({ "ok": false, "error": message });
+        }
+    };
+
+    let generation = state.generation.lock().unwrap().clone();
+    let mut replaced_from: Option<String> = None;
+    let outcome = {
+        let mut store = state.membership.lock().unwrap();
+        if let Some(existing) = store.get(viewer) {
+            // 原势力已灭亡（不在活跃列表中）→ 允许改投新势力
+            if existing.nation_id != nation.id
+                && !nations.iter().any(|item| item.id == existing.nation_id)
+            {
+                replaced_from = Some(existing.nation_name.clone());
+                store.leave(viewer);
+            }
+        }
+        store.join(viewer, name, nation.id, &nation.name, generation)
+    };
+
+    match outcome {
+        JoinOutcome::Joined(membership) => {
+            if let Some(previous) = replaced_from {
+                let message = format!("{name} 原势力「{previous}」已灭亡，改为加入「{}」", nation.name);
+                state.push_event(
+                    FmsEvent::new("join", message.clone())
+                        .with_viewer(name)
+                        .with_text(text)
+                        .with_ok(true),
+                );
+                json!({
+                    "ok": true,
+                    "replaced": true,
+                    "previousNation": previous,
+                    "membership": membership,
+                })
+            } else {
+                let message = format!("{name} 加入「{}」", nation.name);
+                state.push_event(
+                    FmsEvent::new("join", message)
+                        .with_viewer(name)
+                        .with_text(text)
+                        .with_ok(true),
+                );
+                json!({ "ok": true, "membership": membership })
+            }
+        }
+        JoinOutcome::Duplicate(membership) => {
+            let message = format!("{name} 已在「{}」", membership.nation_name);
+            state.push_event(
+                FmsEvent::new("join", message)
+                    .with_viewer(name)
+                    .with_text(text)
+                    .with_ok(true)
+                    .with_duplicate(),
+            );
+            json!({ "ok": true, "duplicate": true, "membership": membership })
+        }
+        JoinOutcome::Conflict { error, membership } => {
+            let message = format!("{name} 想加入「{join_name}」，但{error}");
+            state.push_event(
+                FmsEvent::new("join", message.clone())
+                    .with_viewer(name)
+                    .with_text(text)
+                    .with_ok(false),
+            );
+            json!({ "ok": false, "error": message, "membership": membership })
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 礼物
+// ═══════════════════════════════════════════════════════════════
+
+pub struct GiftPayload {
+    pub viewer_id: String,
+    pub display_name: String,
+    pub gift_id: String,
+    pub gift_name: String,
+    pub event_id: String,
+}
+
+pub async fn handle_gift(
+    state: &Arc<AppState>,
+    viewer_id: &str,
+    display_name: &str,
+    gift_id: &str,
+    gift_name: &str,
+    event_id: &str,
+) -> Value {
+    let payload = GiftPayload {
+        viewer_id: viewer_id.to_string(),
+        display_name: display_name.to_string(),
+        gift_id: gift_id.to_string(),
+        gift_name: gift_name.to_string(),
+        event_id: event_id.to_string(),
+    };
+    let st = state.clone();
+    state
+        .queue
+        .push(move || {
+            let st = st.clone();
+            async move { execute_gift(&st, payload, None, false).await }
+        })
+        .await
+}
+
+fn fmt1(value: f64) -> String {
+    let rounded = (value * 10.0).round() / 10.0;
+    if rounded.fract() == 0.0 && rounded.abs() < 9e15 {
+        format!("{}", rounded as i64)
+    } else {
+        format!("{rounded}")
+    }
+}
+
+fn is_unknown_error(message: &str) -> bool {
+    let lower = message.to_lowercase();
+    lower.contains("cdp") || lower.contains("断开") || lower.contains("timeout") || lower.contains("超时")
+}
+
+/// 游戏返回的“势力已失效/找不到”类错误，需要再用存活检查确认是否已灭亡。
+fn is_dead_error_text(message: &str) -> bool {
+    message.contains("无效或已灭亡") || message.contains("找不到该势力")
+}
+
+pub async fn execute_gift(
+    state: &Arc<AppState>,
+    payload: GiftPayload,
+    forced_action: Option<String>,
+    from_test: bool,
+) -> Value {
+    let kind = if from_test { "test" } else { "gift" };
+    let name = if payload.display_name.trim().is_empty() { "观众" } else { payload.display_name.as_str() };
+    let viewer = if payload.viewer_id.trim().is_empty() { "mock-user" } else { payload.viewer_id.as_str() };
+
+    // 连击去重：同一 event_id 只处理一次
+    if !payload.event_id.is_empty() && !state.is_new_event(&payload.event_id) {
+        return json!({ "ok": true, "duplicate": true });
+    }
+    if !from_test {
+        state.live.lock().unwrap().gift_count += 1;
+    }
+    state.note_gift_name(&payload.gift_id, &payload.gift_name);
+
+    let config = state.config_snapshot();
+    let action = forced_action
+        .or_else(|| config.gift_action(&payload.gift_id))
+        .or_else(|| {
+            if payload.gift_name.is_empty() { None } else { config.gift_action(&payload.gift_name) }
+        });
+    let gift_label = if payload.gift_name.is_empty() {
+        payload.gift_id.clone()
+    } else {
+        format!("{}（{}）", payload.gift_name, payload.gift_id)
+    };
+    let Some(action) = action else {
+        state.note_seen_gift(&payload.gift_id, name, &payload.gift_name);
+        state.push_event(
+            FmsEvent::new(kind, format!("未配置的礼物：{gift_label}（不执行操作）"))
+                .with_viewer(name)
+                .with_gift_id(&payload.gift_id)
+                .with_ok(true)
+                .with_ignored(),
+        );
+        return json!({ "ok": true, "ignored": true });
+    };
+    let intent = catalog::intent(&action);
+
+    let Some(member) = state.membership.lock().unwrap().get(viewer) else {
+        let message = format!("{name} 想{intent}，但还没有加入势力");
+        state.push_event(
+            FmsEvent::new(kind, message.clone())
+                .with_viewer(name)
+                .with_gift_id(&payload.gift_id)
+                .with_ok(false),
+        );
+        return json!({ "ok": false, "error": message });
+    };
+
+    let current_generation = state.generation.lock().unwrap().clone();
+    if generation_mismatch(&member.generation, &current_generation) {
+        let message = format!("{name} 想{intent}，但所属世界已切换，请重新发送「加入 势力名」");
+        state.push_event(
+            FmsEvent::new(kind, message.clone())
+                .with_viewer(name)
+                .with_gift_id(&payload.gift_id)
+                .with_ok(false),
+        );
+        return json!({ "ok": false, "error": message });
+    }
+
+    if !state.connected.load(Ordering::SeqCst) {
+        let message = format!("{name} 想{intent}，但游戏未连接");
+        state.push_event(
+            FmsEvent::new(kind, message.clone())
+                .with_viewer(name)
+                .with_gift_id(&payload.gift_id)
+                .with_ok(false),
+        );
+        return json!({ "ok": false, "error": message });
+    }
+
+    if state.game.is_nation_alive(member.nation_id, false).await == Some(false) {
+        let message = format!("{name} 想{intent}，但「{}」已灭亡", member.nation_name);
+        state.push_event(
+            FmsEvent::new(kind, message.clone())
+                .with_viewer(name)
+                .with_gift_id(&payload.gift_id)
+                .with_ok(false),
+        );
+        return json!({ "ok": false, "error": message });
+    }
+
+    if !payload.event_id.is_empty() {
+        state.remember_event(&payload.event_id);
+    }
+
+    let opts = ExecOpts {
+        count: config.army_count(),
+        unit_key: config.army.unit_key.clone(),
+    };
+    let result = state.game.execute(&action, member.nation_id, &opts).await;
+
+    let ok = result.get("ok") == Some(&Value::Bool(true));
+    let skipped = result.get("skipped") == Some(&Value::Bool(true));
+    let error_text = result.get("error").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let unknown = !ok && is_unknown_error(&error_text);
+    let nation_dead = if !ok && !unknown && is_dead_error_text(&error_text) {
+        state.game.is_nation_alive(member.nation_id, true).await == Some(false)
+    } else {
+        false
+    };
+
+    let mut change_text = String::new();
+    let message = if !ok {
+        if nation_dead {
+            format!("{name} 想{intent}，但「{}」已灭亡", member.nation_name)
+        } else if unknown {
+            format!("{name} 想{intent}，但连接中断，结果未知，请人工确认")
+        } else {
+            format!("{name} 想{intent}，但{error_text}")
+        }
+    } else {
+        match action.as_str() {
+            "placeArmy" => {
+                let count = result.get("count").and_then(|v| v.as_u64()).unwrap_or(1);
+                let unit = result
+                    .get("unitKey")
+                    .and_then(|v| v.as_str())
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or("默认兵种");
+                change_text = format!("增兵 {count} 支（{unit}）");
+                format!("{name} 为「{}」放置 {count} 支军队（{unit}）", member.nation_name)
+            }
+            "lowerCorruption" => {
+                let tier = result.get("tierName").and_then(|v| v.as_str()).unwrap_or_default();
+                if skipped {
+                    format!("{name} 想降低「{}」腐化，但已是最高档「{tier}」", member.nation_name)
+                } else {
+                    let before = result.get("before").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let after = result.get("after").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    change_text = format!("腐化 {} → {}（{tier}）", fmt1(before), fmt1(after));
+                    format!(
+                        "{name} 降低「{}」腐化：{} → {}（{tier}）",
+                        member.nation_name,
+                        fmt1(before),
+                        fmt1(after)
+                    )
+                }
+            }
+            "ceasefire" => {
+                let target_id = result.get("targetId").and_then(|v| v.as_u64()).unwrap_or(0);
+                let target = state.game.nation_label(target_id).await;
+                change_text = format!("与「{target}」停战");
+                format!("{name} 让「{}」与「{target}」停战", member.nation_name)
+            }
+            "declareWar" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or_default();
+                change_text = format!("向「{target}」宣战");
+                format!("{name} 让「{}」向「{target}」宣战", member.nation_name)
+            }
+            "alliance" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or_default();
+                change_text = format!("与「{target}」结盟");
+                format!("{name} 让「{}」与「{target}」缔结盟约", member.nation_name)
+            }
+            "vassalize" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or_default();
+                change_text = format!("收「{target}」为附庸");
+                format!("{name} 让「{}」将「{target}」收为附庸", member.nation_name)
+            }
+            "expand" => {
+                change_text = "扩张 1 省".to_string();
+                format!("{name} 让「{}」扩张了 1 省", member.nation_name)
+            }
+            "annex" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or_default();
+                let count = result.get("provinceCount").and_then(|v| v.as_u64()).unwrap_or(0);
+                change_text = if count > 0 {
+                    format!("吞并「{target}」（{count} 省）")
+                } else {
+                    format!("吞并「{target}」")
+                };
+                format!("{name} 让「{}」吞并了「{target}」", member.nation_name)
+            }
+            "tradeAgreement" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or_default();
+                change_text = format!("与「{target}」签订贸易协定");
+                format!("{name} 让「{}」与「{target}」签订贸易协定", member.nation_name)
+            }
+            "cancelTrade" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or_default();
+                change_text = format!("废除与「{target}」的贸易协定");
+                format!("{name} 让「{}」废除与「{target}」的贸易协定", member.nation_name)
+            }
+            "releaseVassal" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or_default();
+                change_text = format!("解除「{target}」的附庸关系");
+                format!("{name} 让「{}」解除「{target}」的附庸关系", member.nation_name)
+            }
+            "exitAlliance" => {
+                change_text = "退出同盟".to_string();
+                format!("{name} 让「{}」退出了同盟", member.nation_name)
+            }
+            "dissolveAlliance" => {
+                change_text = "解散同盟".to_string();
+                format!("{name} 让「{}」解散了同盟", member.nation_name)
+            }
+            "independence" => {
+                change_text = "宣布独立".to_string();
+                format!("{name} 让「{}」宣布独立", member.nation_name)
+            }
+            "inciteRebellion" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or_default();
+                let province = result
+                    .get("provinceId")
+                    .and_then(|v| v.as_u64())
+                    .map(|id| format!("（省 #{id}）"))
+                    .unwrap_or_default();
+                change_text = format!("煽动「{target}」叛乱");
+                format!(
+                    "{name} 让「{}」的邻国「{target}」爆发叛乱{province}",
+                    member.nation_name
+                )
+            }
+            "civilWar" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or_default();
+                change_text = format!("让「{target}」爆发内战");
+                format!("{name} 让「{}」的邻国「{target}」爆发内战", member.nation_name)
+            }
+            other => format!("{name} 触发 {other}"),
+        }
+    };
+
+    if ok && !change_text.is_empty() {
+        state.record_change(name, &member.nation_name, &action, &change_text);
+    }
+
+    state.push_event(
+        FmsEvent::new(kind, message)
+            .with_viewer(name)
+            .with_gift_id(&payload.gift_id)
+            .with_ok(ok)
+            .with_unknown(unknown)
+            .with_skipped(skipped)
+            .with_detail(result.clone()),
+    );
+    result
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 点赞 / 点赞奖励
+// ═══════════════════════════════════════════════════════════════
+
+/// 累计点赞，返回总点赞数；跨过个人阈值时入队增兵奖励。
+pub fn handle_like(state: &Arc<AppState>, viewer_id: &str, display_name: &str, count: u64) -> u64 {
+    let count = count.max(1);
+    let now = crate::state::now_ms();
+    let (threshold, cooldown_seconds) = state.like_reward_cfg();
+    let cooldown_ms = cooldown_seconds * 1000;
+
+    let mut likes = state.likes.lock().unwrap();
+    likes.total += count;
+    likes.burst += count;
+    let viewer = if viewer_id.trim().is_empty() { display_name } else { viewer_id };
+    let (before, current) = {
+        let entry = likes.by_viewer.entry(viewer.to_string()).or_default();
+        let before = entry.count;
+        entry.count += count;
+        entry.display_name = display_name.to_string();
+        (before, entry.count)
+    };
+
+    let mut flush = None;
+    if now - likes.last_flush_at >= 800 {
+        likes.last_flush_at = now;
+        let burst = likes.burst;
+        likes.burst = 0;
+        flush = Some((burst, likes.total));
+    }
+
+    let crossed = threshold > 0 && current / threshold > before / threshold;
+    let mut milestone = false;
+    if crossed {
+        if let Some(entry) = likes.by_viewer.get_mut(viewer) {
+            if now - entry.last_milestone_at >= cooldown_ms {
+                entry.last_milestone_at = now;
+                milestone = true;
+            }
+        }
+    }
+    let total = likes.total;
+    let personal = likes.by_viewer.get(viewer).map(|entry| entry.count).unwrap_or(current);
+    drop(likes);
+
+    if let Some((burst, total_at_flush)) = flush {
+        state.push_event(
+            FmsEvent::new("like", format!("{display_name} 点赞 +{burst}（累计 {total_at_flush}）"))
+                .with_viewer(display_name)
+                .with_ok(true)
+                .with_total(total_at_flush),
+        );
+    }
+    if milestone {
+        let st = state.clone();
+        let viewer = viewer.to_string();
+        let who = display_name.to_string();
+        let future = state.queue.push(move || {
+            let st = st.clone();
+            async move { like_reward(&st, &viewer, &who, personal, threshold).await }
+        });
+        tokio::spawn(future);
+    }
+    total
+}
+
+async fn like_reward(
+    state: &Arc<AppState>,
+    viewer_id: &str,
+    display_name: &str,
+    total_likes: u64,
+    threshold: u64,
+) -> Value {
+    let Some(member) = state.membership.lock().unwrap().get(viewer_id) else {
+        state.push_event(
+            FmsEvent::new(
+                "like",
+                format!("{display_name} 点赞达 {threshold}（个人 {total_likes}），但未加入势力，跳过奖励"),
+            )
+            .with_viewer(display_name)
+            .with_ok(true)
+            .with_ignored(),
+        );
+        return json!({ "ok": true, "skipped": true });
+    };
+
+    let current_generation = state.generation.lock().unwrap().clone();
+    if generation_mismatch(&member.generation, &current_generation) {
+        return json!({ "ok": false, "error": "所属世界已切换" });
+    }
+    if !state.connected.load(Ordering::SeqCst) {
+        state.push_event(
+            FmsEvent::new("like", format!("{display_name} 点赞奖励未执行：游戏未连接"))
+                .with_viewer(display_name)
+                .with_ok(false),
+        );
+        return json!({ "ok": false, "error": "游戏未连接" });
+    }
+
+    if state.game.is_nation_alive(member.nation_id, false).await == Some(false) {
+        let message = format!("{display_name} 点赞达 {threshold}，但「{}」已灭亡，跳过奖励", member.nation_name);
+        state.push_event(
+            FmsEvent::new("like", message.clone())
+                .with_viewer(display_name)
+                .with_ok(false)
+                .with_skipped(true),
+        );
+        return json!({ "ok": false, "skipped": true, "error": message });
+    }
+
+    let config = state.config_snapshot();
+    let opts = ExecOpts {
+        count: config.army_count(),
+        unit_key: config.army.unit_key.clone(),
+    };
+    let result = state.game.execute("placeArmy", member.nation_id, &opts).await;
+    if result.get("ok") != Some(&Value::Bool(true)) {
+        let reason = result.get("error").and_then(|v| v.as_str()).unwrap_or("游戏执行失败");
+        let dead = is_dead_error_text(reason)
+            && state.game.is_nation_alive(member.nation_id, true).await == Some(false);
+        let message = if dead {
+            format!("{display_name} 点赞达 {threshold}，但「{}」已灭亡，跳过奖励", member.nation_name)
+        } else {
+            format!("{display_name} 点赞奖励执行失败：{reason}")
+        };
+        state.push_event(
+            FmsEvent::new("like", message)
+                .with_viewer(display_name)
+                .with_ok(false)
+                .with_skipped(dead),
+        );
+        return result;
+    }
+
+    let unit = result
+        .get("unitKey")
+        .and_then(|v| v.as_str())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("默认兵种")
+        .to_string();
+    state.record_change(
+        display_name,
+        &member.nation_name,
+        "likeBonus",
+        &format!("点赞满 {threshold}，增兵 1 支（{unit}）"),
+    );
+    state.push_event(
+        FmsEvent::new(
+            "like",
+            format!("{display_name} 点赞满 {threshold}，为「{}」增兵 1 支（{unit}）", member.nation_name),
+        )
+        .with_viewer(display_name)
+        .with_ok(true)
+        .with_milestone(),
+    );
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn join_keyword_parsing() {
+        let keywords = vec!["加入".to_string()];
+        assert_eq!(parse_join_name(&keywords, "加入 魏"), Some("魏".to_string()));
+        assert_eq!(parse_join_name(&keywords, " 加入魏 "), Some("魏".to_string()));
+        assert_eq!(parse_join_name(&keywords, "加入"), None);
+        assert_eq!(parse_join_name(&keywords, "你好"), None);
+        assert_eq!(parse_join_name(&keywords, "加入 ＡＢ"), Some("AB".to_string()));
+    }
+
+    #[test]
+    fn error_classification() {
+        assert!(is_unknown_error("CDP 调用超时（8 秒）"));
+        assert!(!is_unknown_error("找不到该势力"));
+        assert!(is_dead_error_text("该势力无效或已灭亡"));
+        assert!(!is_dead_error_text("游戏尚未就绪"));
+    }
+}

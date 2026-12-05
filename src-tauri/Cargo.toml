@@ -1,0 +1,31 @@
+[package]
+name = "fms-live"
+version = "0.3.0"
+edition = "2021"
+description = "FMS 互动台 — 纯 Tauri 2 桌面壳"
+default-run = "fms-live"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+chrono = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "sync", "macros", "fs", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip"] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+futures-util = "0.3"
+anyhow = "1"
+prost = "0.13"
+flate2 = "1"
+md-5 = "0.10"
+rand = "0.8"
+urlencoding = "2"
+unicode-normalization = "0.1"
+rquickjs = "0.9"
+# v2 语音改走 Windows 系统 SAPI，不再需要 rodio 播放 WAV
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }

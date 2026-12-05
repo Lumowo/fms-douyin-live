@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>玩法与礼物说明</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    color: #fff;
+    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #changes {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 14px 16px;
+    border-radius: 10px;
+    background: rgba(12, 10, 8, 0.64);
+    border: 1px solid rgba(224, 184, 114, 0.18);
+    backdrop-filter: blur(9px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .36);
+    -webkit-app-region: drag;
+    cursor: move;
+  }
+
+  .head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 8px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    color: #f0cd8b;
+    opacity: .96;
+    flex: 0 0 auto;
+  }
+  .head .grip {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    letter-spacing: 0;
+    color: rgba(232, 195, 122, .55);
+    opacity: 0;
+    transition: opacity .15s;
+  }
+  .head .close {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    -webkit-app-region: no-drag;
+    border: 0;
+    background: transparent;
+    color: #9b9384;
+    font-size: 13px;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity .15s, background .12s, color .12s;
+    font-family: inherit;
+  }
+  #changes:hover .head .grip,
+  #changes:hover .head .close { opacity: 1; }
+  .head .close:hover { background: #b8392c; color: #fff; }
+
+  .block {
+    flex: 0 0 auto;
+    margin-bottom: 9px;
+  }
+  .block-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .16em;
+    color: rgba(232, 195, 122, .78);
+    margin-bottom: 5px;
+  }
+  .rule {
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: rgba(255, 255, 255, .66);
+    white-space: normal;
+    word-break: break-word;
+  }
+  .rule b { color: #e8c37a; font-weight: 600; }
+
+  #list {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 1px;
+    padding: 2px 2px 0 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-app-region: no-drag;
+    cursor: default;
+  }
+  #list::-webkit-scrollbar { width: 5px; }
+  #list::-webkit-scrollbar-thumb { background: rgba(224, 184, 114, .3); border-radius: 3px; }
+  #list::-webkit-scrollbar-thumb:hover { background: rgba(224, 184, 114, .55); }
+  #list::-webkit-scrollbar-track { background: transparent; }
+
+  .item {
+    font-size: 13px;
+    line-height: 1.55;
+    color: rgba(255, 255, 255, .72);
+    word-break: break-word;
+    flex: 0 0 auto;
+  }
+  .item b { color: #f0cd8b; font-weight: 600; }
+  .item .arr { color: rgba(224, 184, 114, .45); margin: 0 6px; }
+  .item .act { color: rgba(255, 255, 255, .86); }
+  .muted { font-size: 12.5px; line-height: 1.6; color: rgba(255, 255, 255, .38); }
+
+  .foot {
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(224, 184, 114, .16);
+    font-size: 11px;
+    color: rgba(255, 255, 255, .3);
+    flex: 0 0 auto;
+    -webkit-app-region: no-drag;
+  }
+
+  .resize-edge {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 8px;
+    cursor: ns-resize;
+    touch-action: none;
+    -webkit-app-region: no-drag;
+    z-index: 5;
+  }
+  .resize-corner {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 18px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: rgba(232, 195, 122, .5);
+    cursor: nwse-resize;
+    touch-action: none;
+    -webkit-app-region: no-drag;
+    opacity: 0;
+    transition: opacity .15s;
+    z-index: 6;
+  }
+  #changes:hover .resize-corner { opacity: 1; }
+</style>
+</head>
+<body>
+<section id="changes">
+  <div class="head">
+    <span class="grip">⠿</span>
+    <span>玩法与礼物说明</span>
+    <button class="close" id="closeGifts" title="关闭（Esc）">✕</button>
+  </div>
+
+  <div class="block">
+    <div class="block-title">玩法</div>
+    <div class="rule">· 弹幕「加入 势力名」加入已有势力</div>
+    <div class="rule">· 原势力灭亡后可重新加入新势力</div>
+    <div class="rule">· 未加入势力时，送礼与点赞奖励不生效</div>
+    <div class="rule">· 每累计 <b id="likeNeed">100</b> 赞给自己势力 +1 军队（冷却 <b id="likeCooldown">60</b> 秒）</div>
+    <div class="rule">· 送礼按主播配置触发对应动作</div>
+  </div>
+
+  <div class="block-title">礼物说明</div>
+  <div id="list"><div class="muted">礼物效果以主播设置为准</div></div>
+
+  <div class="foot">礼物与动作以主播实时设置为准 · 拖动底边可调整高度</div>
+
+  <div class="resize-edge" data-resize="south" title="拖动调整高度"></div>
+  <div class="resize-corner" data-resize="southEast" title="拖动调整大小">◢</div>
+</section>
+<script>
+async function tauriInvoke(cmd, args = {}) {
+  return await window.__TAURI__.core.invoke(cmd, args);
+}
+
+const box = document.getElementById('list');
+const needEl = document.getElementById('likeNeed');
+const cooldownEl = document.getElementById('likeCooldown');
+const esc = (value) => String(value).replace(/[&<>"]/g, (ch) => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+}[ch]));
+let signature = '';
+
+async function load() {
+  try {
+    const [state, gifts] = await Promise.all([
+      tauriInvoke('api_state'),
+      tauriInvoke('api_gifts'),
+    ]);
+    const need = state.likeReward?.threshold;
+    if (need) needEl.textContent = String(need);
+    const cooldown = state.likeReward?.cooldownSeconds;
+    if (cooldown != null) cooldownEl.textContent = String(cooldown);
+
+    const names = gifts.names || {};
+    const actions = gifts.actions || {};
+    // 说明里只保留简短效果名（取“：”前的部分）
+    // 保留动作本身的说明，不再额外显示下方的小字详解
+    const labelOf = (action) => String(actions[action] || action);
+    const entries = Object.entries(gifts.rules || {}).filter(([key]) => !String(key).startsWith('mock.'));
+    const sig = JSON.stringify([entries, names]);
+    if (sig === signature) return;
+    signature = sig;
+    if (!entries.length) {
+      const all = Object.keys(actions);
+      if (!all.length) {
+        box.innerHTML = '<div class="muted">礼物效果以主播设置为准</div>';
+        return;
+      }
+      box.innerHTML = '<div class="muted" style="margin-bottom:4px">尚未配置礼物规则，以下为可触发效果：</div>'
+        + all.map((key) => `<div class="item"><div><b>${esc(labelOf(key))}</b></div></div>`).join('');
+      return;
+    }
+    box.innerHTML = entries.map(([key, action]) =>
+      `<div class="item"><div><b>${esc(names[key] || key)}</b><span class="arr">→</span>`
+      + `<span class="act">${esc(labelOf(action))}</span></div></div>`
+    ).join('');
+  } catch {
+    // 网络瞬时异常时保留当前内容，下个周期重试
+  }
+}
+
+load();
+setInterval(load, 5000);
+
+let resize = null;
+
+document.querySelectorAll('[data-resize]').forEach((handle) => {
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    resize = {
+      both: handle.dataset.resize === 'southEast',
+      startX: event.screenX,
+      startY: event.screenY,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    document.body.style.userSelect = 'none';
+  });
+
+  handle.addEventListener('pointermove', (event) => {
+    if (!resize) return;
+    const width = resize.both ? resize.width + event.screenX - resize.startX : resize.width;
+    const height = resize.height + event.screenY - resize.startY;
+    window.fms?.win?.setSize?.(width, height);
+  });
+
+  const end = () => {
+    if (!resize) return;
+    resize = null;
+    document.body.style.userSelect = '';
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+});
+
+document.getElementById('closeGifts').onclick = () => tauriInvoke('gifts_close');
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') tauriInvoke('gifts_close');
+});
+
+// 透明无边框窗口拖拽：.head 区域
+document.addEventListener('mousedown', (event) => {
+  if (event.button !== 0) return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest('button, a, input, select, textarea, .close, .resize-corner')) return;
+  if (!target.closest('.head')) return;
+  event.preventDefault();
+  tauriInvoke('win_start_drag');
+}, true);
+</script>
+</body>
+</html>

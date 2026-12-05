@@ -1,0 +1,94 @@
+# FMS 互动台 v2 · 架构说明
+
+重建目标不是「换个目录重写一遍」，而是把架构中心从**命令**换成**节目**：
+旧版每加一个互动要改三处（动作模板、礼物映射、命令注册）；新版只改一处（intent 表 / 规则表）。
+
+```
+输入（弹幕 / 礼物 / 点赞）
+        ↓
+live/rules.rs   谁、多少钱、能干什么、还剩多少额度
+        ↓
+world/intent.rs 115 种 intent 的统一入口（重试、notice 翻译、结果归一化）
+        ↓
+游戏窗口（CDP）
+        ↓
+show/           解说文案 + 系统语音
+OBS 叠加层      势力盘 / 事件气泡 / 礼物墙
+```
+
+## 一、五域分层
+
+| 域 | 目录 | 职责 | 关键文件 |
+|---|---|---|---|
+| link | `src/link/` | 与外部世界通信：游戏 CDP 桥、游戏进程、地图列表、抖音 WebSocket（含签名与 protobuf） | `cdp.rs` `douyin.rs` `sign.rs` `proto.rs` `process.rs` `maps.rs` |
+| world | `src/world/` | 对游戏世界的读与写 | `intent.rs` `query.rs` `camera.rs` `board.rs` `catalog.rs` `service.rs` |
+| live | `src/live/` | 直播输入 → 规则 → 意图 | `mod.rs`（加入/礼物/点赞）`rules.rs`（配额） |
+| show | `src/show/` | 对外输出：解说文案、语音 | `narrator.rs` `tts.rs` |
+| cmd | `src/cmd/` | Tauri 命令薄壳，只做参数转换 | `mod.rs` |
+
+`app.rs`（桌面壳：托盘、单实例、窗口布局）、`state.rs`（全局状态）、`membership.rs`（观众归属）、`queue.rs`（写入串行队列）、`shell.rs` 保持原职责。
+
+## 二、和 v1 的差异
+
+**原样搬运**（已验证过，不动）：CDP 桥、抖音接入四件套（房间解析 / X-Bogus / 网关轮换 / 心跳重连）、观众归属、幂等去重、串行队列、OBS 叠加层、模拟测试通道。
+
+**收敛**：
+- `world/service.rs` 里 16 段各几十行的 JS 模板 → 由 `world/intent.rs` 一条通道替代。旧实现每段模板自带的「游戏忙就重试」「notice 键翻译成中文」逻辑，现在各只有一份。
+- 礼物规则直接对接真实礼物（`seen_gifts` 记录实际收到的礼物 ID），不再依赖 `mock.gift.*` 假 ID。
+
+**新增**：
+- `world/query.rs`：`sim.read` / `sim.query` / 显示状态 / 势力行 / 世界时钟。
+- `world/camera.rs`：事件 → 镜头。地图上只有颜色、国名、红圈、军团图标、交战标记，观众看见什么取决于镜头在哪。
+- `world/board.rs`：势力盘，2 秒缓存，只输出「看得见」的字段。
+- `live/rules.rs`：配额表（每人每分钟 / 目标冷却 / 单次上限），由配置驱动。
+
+**删除**：
+- `tts/` 整个模块（GPT-SoVITS 一键安装：几百 MB 下载、7z、本地服务、9880 端口）→ 改 Windows 系统语音（SAPI），零安装零端口。
+- `narrator/audio.rs`（rodio 播放）与 `rodio` 依赖。
+
+**配置变更**：`productName` 改为「FMS互动台 v2」，`identifier` 改为 `com.fms.livebridge.v2`，可与旧版并存安装。
+
+**前端零改动**：原有 34 个 `#[tauri::command]` 名称全部保持不变，`public/` 三个页面无需改代码即可跑起来。
+
+## 三、新增命令
+
+| 命令 | 用途 | 关键入参 | 返回 |
+|---|---|---|---|
+| `api_intent` | 通用意图写入 | `intent: {type, action, nationId, targetId?, provinceId?, count?}` | `{ok, changed, notice, error, value, attempts, summary}` |
+| `api_ready` | 游戏是否可写入（月度结算/地图生成时会短暂拒绝） | 无 | `{ready, mapJobRunning, metadataPending}` |
+| `api_board` | 势力盘 | `limit`（0=全部）、`detailIds` | `{ok, cards[]}` |
+| `api_board_snapshot` | 盘面 + 时钟 + 就绪状态 | 无 | `{cards, clock, ready}` |
+| `api_camera` | 镜头跟随 | `kind`（nation/province/army）、`id` | `{ok, how, kind, id}` |
+| `api_camera_release` | 解除跟随 | 无 | `{ok, value}` |
+| `api_rules` | 查看配额表 | 无 | `{ok, rules}` |
+| `api_rules_set` | 调整配额 | `action, enabled, perViewerMin, targetCooldownS, maxAmount` | `{ok, rules}` |
+
+用法示例：
+
+```js
+const { invoke } = window.__TAURI__.core;
+// 让 3 号国往首都放 5 支兵
+await invoke('api_intent', { intent: { type: 'nation_action', action: 'place-army', nationId: 3, count: 5 } });
+// 镜头跟过去
+await invoke('api_camera', { kind: 'nation', id: 3 });
+// 读盘面（只要前 8 名）
+const { cards } = await invoke('api_board', { limit: 8, detailIds: [3] });
+```
+
+## 四、还没做的
+
+- **P1**：把 `live/` 的 16 个动作全部改走 `world/intent.rs`；礼物墙（按实际收到的礼物配置动作）；配额接入礼物与点赞流程。
+- **P2**：镜头联动接到事件流（宣战 → 自动切到战场）；势力盘接到 OBS 叠加层。
+- **P3**：解说分级（只用事件权重决定播不播），系统语音的音色/语速面板。
+- **待实测**：`camera.rs` 的候选接口名（`setCameraFollow` / `camera.follow` / `focusOn`）哪个真的存在；`board.rs` 的 `sim.query('nationEditor')` 返回字段（金币/人口/军力）是否如预期。
+
+## 五、编译
+
+依赖缓存复用旧项目的 `target`（省一次全量编译），并走 rsproxy 镜像：
+
+```powershell
+$env:CARGO_TARGET_DIR = "E:\bc\fms-douyin-live\src-tauri\target"
+& "C:\Users\MartinJiang\.cargo\bin\cargo.exe" check --manifest-path "E:\bc\fms-live-v2\src-tauri\Cargo.toml"
+```
+
+当前状态：`cargo check` 通过，0 error / 0 warning。
