@@ -400,7 +400,7 @@
     display: grid;
     grid-template-columns: minmax(0, 330px) minmax(0, 1fr);
     gap: 10px;
-    flex: 0 0 220px;
+    flex: 0 0 300px;
     min-height: 0;
   }
   .data-bottom {
@@ -414,6 +414,36 @@
   .data-bottom .scroll-y { flex: 1 1 auto; }
 
   #nations { flex: 1 1 auto; overflow-y: auto; align-content: flex-start; }
+  #nations.hidden { display: none !important; }
+
+  /* 势力卡里的「名单 / 盘面」小切换 */
+  .mini-tabs { display: flex; gap: 2px; margin-left: auto; margin-right: 8px; }
+  .mini-tab {
+    padding: 2px 8px; font-family: inherit; font-size: 11px; letter-spacing: .04em;
+    color: var(--muted); cursor: pointer;
+    background: transparent; border: 1px solid transparent; border-radius: 5px;
+    transition: color .12s, background .12s, border-color .12s;
+  }
+  .mini-tab:hover { color: var(--text); background: var(--surface-2); }
+  .mini-tab.active {
+    color: var(--accent-strong);
+    background: var(--surface-2);
+    border-color: var(--line-strong);
+    font-weight: 600;
+  }
+  .board-wrap { flex: 1 1 auto; min-height: 0; }
+  .board-wrap.hidden { display: none !important; }
+  #boardRows tr { cursor: pointer; }
+  #boardRows tr:hover td { background: var(--surface-2); }
+  #boardRows td:nth-child(n + 2) { text-align: right; font-variant-numeric: tabular-nums; }
+  #boardRows .bt-dot {
+    display: inline-block; width: 8px; height: 8px; border-radius: 2px;
+    margin-right: 6px; vertical-align: 0px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25);
+  }
+  #boardRows .bt-name { color: var(--text); font-weight: 500; }
+  #boardRows .bt-crown { color: var(--accent-strong); font-size: 10px; margin-right: 3px; }
+  #boardRows .bt-num { color: var(--muted); }
+  #boardRows .bt-num.zero { color: var(--faint); }
   #nations > .empty {
     width: 100%;
     border: 1px dashed var(--line-strong);
@@ -712,9 +742,22 @@
 
         <div class="data-top">
           <div class="card">
-            <div class="card-head"><h2>势力列表</h2><span id="nationCount" class="hint"></span></div>
+            <div class="card-head">
+              <h2>势力</h2>
+              <span class="mini-tabs">
+                <button class="mini-tab active" data-view-tab="list">名单</button>
+                <button class="mini-tab" data-view-tab="board">盘面</button>
+              </span>
+              <span id="nationCount" class="hint"></span>
+            </div>
             <div id="nations" class="chips"><div class="empty">等待游戏连接…</div></div>
-            <div class="hint mt">点击势力名会跳到「测试」页并填入「加入 势力名」</div>
+            <div id="boardWrap" class="scroll-y board-wrap hidden">
+              <table>
+                <thead><tr><th>势力</th><th>省份</th><th>人口</th><th>国库</th><th>军力</th></tr></thead>
+                <tbody id="boardRows"><tr><td colspan="5" class="empty">等待游戏连接…</td></tr></tbody>
+              </table>
+            </div>
+            <div class="hint mt" id="boardHint">名单：点名字加入；盘面：点一行推镜头</div>
           </div>
 
           <div class="card">
@@ -1825,6 +1868,112 @@ window.__TAURI__.event.listen('fms-tts', (event) => {
   console.error('FMS: 安装进度监听注册失败', err);
 });
 
+/* ---------- 势力盘（主播侧）：名单 / 盘面 ---------- */
+/* 只给前 6 名补人口/国库/军力：每多查一个国家就多一次 CDP 往返，查满整张表会拖慢事件处理。 */
+const BOARD_ROWS = 12;
+const BOARD_DETAIL_ROWS = 6;
+
+function boardNum(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  if (Math.abs(n) >= 100000000) return (n / 100000000).toFixed(1) + ' 亿';
+  if (Math.abs(n) >= 1000000) return (n / 10000).toFixed(1) + ' 万';
+  return n.toLocaleString('zh-CN');
+}
+
+function boardField(detail, keys) {
+  if (!detail || typeof detail !== 'object') return null;
+  for (const k of keys) {
+    if (detail[k] == null) continue;
+    let v = detail[k];
+    if (v && typeof v === 'object') v = v.value ?? v.amount ?? v.current ?? null;
+    if (v != null && typeof v !== 'object') return v;
+  }
+  return null;
+}
+
+function boardColor(c) {
+  if (Array.isArray(c) && c.length >= 3) return `rgb(${c[0] | 0}, ${c[1] | 0}, ${c[2] | 0})`;
+  if (typeof c === 'number' && Number.isFinite(c)) return '#' + (c & 0xffffff).toString(16).padStart(6, '0');
+  if (typeof c === 'string' && c.trim()) return c;
+  return '#b0b6c0';
+}
+
+function boardTabActive() {
+  const active = document.querySelector('[data-view-tab].active');
+  return !!active && active.dataset.viewTab === 'board';
+}
+
+async function loadBoard() {
+  const rows = document.getElementById('boardRows');
+  if (!rows) return;
+
+  let list = [];
+  try {
+    const first = await tauriInvoke('api_board', { limit: BOARD_ROWS, detailIds: [] });
+    list = (first && first.ok && Array.isArray(first.cards)) ? first.cards : [];
+    const ids = list.slice(0, BOARD_DETAIL_ROWS).map((c) => Number(c.id)).filter(Boolean);
+    if (ids.length) {
+      const detailed = await tauriInvoke('api_board', { limit: BOARD_ROWS, detailIds: ids });
+      if (detailed && detailed.ok && Array.isArray(detailed.cards) && detailed.cards.length) {
+        list = detailed.cards;
+      }
+    }
+  } catch {
+    list = [];
+  }
+
+  if (!list.length) {
+    rows.innerHTML = '<tr><td colspan="5" class="empty">读不到盘面（游戏未连接？）</td></tr>';
+    return;
+  }
+
+  const cell = (v) => {
+    const text = boardNum(v);
+    return `<td class="bt-num${text == null ? ' zero' : ''}">${text == null ? '—' : text}</td>`;
+  };
+
+  rows.innerHTML = list.slice(0, BOARD_ROWS).map((c) => {
+    const d = c.detail || null;
+    const pop = boardField(d, ['population', 'pop']);
+    const gold = boardField(d, ['gold', 'treasury', 'money']);
+    const army = boardField(d, ['army', 'military', 'troops']);
+    const title = `${String(c.fullName || c.name || '').replace(/"/g, '')}｜${c.provinceCount} 个省份`;
+    return `<tr data-nation="${Number(c.id) || 0}" title="${title}">` +
+      `<td><span class="bt-dot" style="background:${boardColor(c.color)}"></span>` +
+      `${c.leader ? '<span class="bt-crown">♛</span>' : ''}<span class="bt-name">${escapeHtml(c.name || '无名')}</span></td>` +
+      cell(c.provinceCount) + cell(pop) + cell(gold) + cell(army) + '</tr>';
+  }).join('');
+
+  rows.querySelectorAll('tr[data-nation]').forEach((tr) => {
+    tr.onclick = () => tauriInvoke('api_camera', { kind: 'nation', id: Number(tr.dataset.nation) }).catch(() => {});
+  });
+}
+
+function setupBoardPanel() {
+  const tabs = Array.from(document.querySelectorAll('[data-view-tab]'));
+  const nations = document.getElementById('nations');
+  const wrap = document.getElementById('boardWrap');
+  const hint = document.getElementById('boardHint');
+  if (!tabs.length || !nations || !wrap) return;
+
+  tabs.forEach((tab) => {
+    tab.onclick = () => {
+      tabs.forEach((t) => t.classList.toggle('active', t === tab));
+      const onBoard = tab.dataset.viewTab === 'board';
+      nations.classList.toggle('hidden', onBoard);
+      wrap.classList.toggle('hidden', !onBoard);
+      if (hint) hint.classList.toggle('hidden', onBoard);
+      if (onBoard) loadBoard();
+    };
+  });
+
+  nations.classList.remove('hidden');
+  loadBoard();
+  setInterval(() => { if (boardTabActive()) loadBoard(); }, 4000);
+}
+
 loadState();
 loadGifts();
 loadChanges();
@@ -1833,6 +1982,7 @@ loadMaps();
 loadNarratorConfig();
 setInterval(loadState, 3000);
 setInterval(loadGifts, 10000);
+setupBoardPanel();
 </script>
 </body>
 </html>
