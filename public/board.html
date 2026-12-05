@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>势力盘</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden; color: #fff;
+    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #board {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    padding: 10px 12px 12px;
+    border-radius: 10px;
+    background: rgba(12, 10, 8, 0.64);
+    border: 1px solid rgba(224, 184, 114, 0.18);
+    backdrop-filter: blur(9px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+    -webkit-app-region: drag;
+    cursor: move;
+  }
+
+  .head {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    flex: 0 0 auto; margin-bottom: 4px;
+    font-size: 16px; font-weight: 700; letter-spacing: .08em; color: #f0cd8b;
+  }
+  .head .grip {
+    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    font-size: 13px; color: rgba(232, 195, 122, .55); opacity: 0; transition: opacity .15s;
+  }
+  .head .close {
+    position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+    -webkit-app-region: no-drag; border: 0; background: transparent;
+    color: #9b9384; font-size: 13px; line-height: 1; padding: 3px 6px;
+    border-radius: 5px; cursor: pointer; opacity: 0; font-family: inherit;
+    transition: opacity .15s, background .12s, color .12s;
+  }
+  #board:hover .head .grip, #board:hover .head .close { opacity: 1; }
+  .head .close:hover { background: #b8392c; color: #fff; }
+
+  .sub {
+    flex: 0 0 auto; display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11px; letter-spacing: .06em; color: rgba(240, 205, 139, .55);
+    margin: 0 0 6px; padding-bottom: 6px;
+    border-bottom: 1px dashed rgba(224, 184, 114, 0.16);
+  }
+  .sub .clock { color: rgba(255, 255, 255, .42); }
+
+  #warn { display: none; font-size: 11.5px; letter-spacing: .08em; color: #ff9d92; margin: 0 0 6px; flex: 0 0 auto; }
+  #warn.on { display: block; }
+
+  #list {
+    flex: 1 1 auto; min-height: 0;
+    display: flex; flex-direction: column; gap: 2px;
+    overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+    -webkit-app-region: no-drag; cursor: default; padding-right: 2px;
+  }
+  #list::-webkit-scrollbar { width: 5px; }
+  #list::-webkit-scrollbar-thumb { background: rgba(224, 184, 114, .3); border-radius: 3px; }
+  #list::-webkit-scrollbar-track { background: transparent; }
+
+  .nation {
+    position: relative;
+    display: grid; grid-template-columns: 10px 1fr auto;
+    align-items: center; gap: 7px;
+    padding: 4px 6px; border-radius: 6px;
+    font-size: 13px; font-weight: 600;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .75);
+    cursor: pointer;
+    transition: background .15s;
+  }
+  .nation:hover { background: rgba(224, 184, 114, .12); }
+  /* 省份数量条：垫在行底下，宽度按最大国归一化 */
+  .nation .bar {
+    position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 6px;
+    opacity: .16; pointer-events: none; transition: width .5s ease;
+  }
+  .nation .chip {
+    position: relative; width: 10px; height: 10px; border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .45);
+  }
+  .nation .name {
+    position: relative; min-width: 0; overflow: hidden;
+    white-space: nowrap; text-overflow: ellipsis; color: #f6f1e7;
+  }
+  .nation .name .crown { color: #f0cd8b; margin-right: 3px; font-size: 11px; }
+  .nation .count { position: relative; font-variant-numeric: tabular-nums; color: rgba(240, 205, 139, .85); font-size: 12px; }
+
+  /* 省份数变化的一瞬间闪一下：涨了绿、跌了红 */
+  .nation.up { animation: upflash 1.2s ease; }
+  .nation.down { animation: downflash 1.2s ease; }
+  @keyframes upflash {
+    0% { background: rgba(96, 200, 128, .34); }
+    100% { background: transparent; }
+  }
+  @keyframes downflash {
+    0% { background: rgba(220, 90, 78, .34); }
+    100% { background: transparent; }
+  }
+
+  #empty {
+    flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
+    font-size: 12.5px; letter-spacing: .12em; color: rgba(255, 255, 255, .3);
+  }
+  #empty.hidden { display: none; }
+
+  .foot {
+    flex: 0 0 auto; margin-top: 6px; padding-top: 6px;
+    border-top: 1px dashed rgba(224, 184, 114, 0.16);
+    font-size: 10.5px; letter-spacing: .04em; color: rgba(255, 255, 255, .32);
+    display: flex; justify-content: space-between;
+  }
+
+  .resize-corner {
+    position: absolute; right: 0; bottom: 0; width: 18px; height: 18px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; color: rgba(232, 195, 122, .5);
+    cursor: nwse-resize; touch-action: none;
+    -webkit-app-region: no-drag; opacity: 0; transition: opacity .15s; z-index: 6;
+  }
+  #board:hover .resize-corner { opacity: 1; }
+</style>
+</head>
+<body>
+<section id="board">
+  <div class="head">
+    <span class="grip">⠿</span>
+    <span class="title">势力盘</span>
+    <button class="close" id="closeBoard" title="关闭（Esc）">✕</button>
+  </div>
+
+  <div class="sub">
+    <span id="count">— 个势力在世</span>
+    <span class="clock" id="clock"></span>
+  </div>
+
+  <div id="warn">游戏未连接</div>
+  <div id="list"></div>
+  <div id="empty">等待地图数据…</div>
+
+  <div class="foot">
+    <span>按省份数排序</span>
+    <span>点国家 → 镜头跟过去</span>
+  </div>
+
+  <div class="resize-corner" data-resize="southEast" title="拖动调整大小">◢</div>
+</section>
+
+<script>
+const MAX_ROWS = 40;
+const REFRESH_MS = 2500;
+
+const list = document.getElementById('list');
+const warn = document.getElementById('warn');
+const emptyBox = document.getElementById('empty');
+const countEl = document.getElementById('count');
+const clockEl = document.getElementById('clock');
+
+const hasTauri = !!(window.__TAURI__ && window.__TAURI__.core);
+async function invoke(cmd, args = {}) {
+  if (!hasTauri) return mock(cmd, args);
+  return await window.__TAURI__.core.invoke(cmd, args);
+}
+
+// ── 浏览器里直接打开时用假数据，方便调版式（不参与真直播） ──
+const MOCK = [
+  { id: 1, name: '大梁', provinceCount: 34, color: '#c8452f' },
+  { id: 2, name: '北狄', provinceCount: 28, color: '#3f7bd6' },
+  { id: 3, name: '西凉', provinceCount: 21, color: '#d8a33a' },
+  { id: 4, name: '南越', provinceCount: 15, color: '#4aa06a' },
+  { id: 5, name: '东夷', provinceCount: 9, color: '#8e6cc4' },
+];
+function mock(cmd) {
+  if (cmd === 'api_board') {
+    return { ok: true, cards: MOCK.map((n, i) => ({ ...n, leader: i === 0 })) };
+  }
+  if (cmd === 'api_board_snapshot') return { cards: [], clock: { year: 128, month: 4 } };
+  if (cmd === 'api_state') return { connected: true };
+  return { ok: true };
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// 游戏给的颜色可能是 #rrggbb、数字、或 [r,g,b]
+function colorOf(c) {
+  if (Array.isArray(c) && c.length >= 3) return `rgb(${c[0] | 0}, ${c[1] | 0}, ${c[2] | 0})`;
+  if (typeof c === 'number' && Number.isFinite(c)) {
+    return '#' + (c & 0xffffff).toString(16).padStart(6, '0');
+  }
+  if (typeof c === 'string' && c.trim()) return c;
+  return '#8a8a8a';
+}
+
+let lastCounts = new Map();
+let rendering = false;
+
+function render(cards) {
+  if (!Array.isArray(cards) || !cards.length) {
+    emptyBox.classList.remove('hidden');
+    return;
+  }
+  emptyBox.classList.add('hidden');
+
+  const max = Math.max(...cards.map((c) => Number(c.provinceCount) || 0), 1);
+  const shown = cards.slice(0, MAX_ROWS);
+  const nextCounts = new Map();
+
+  list.innerHTML = '';
+  for (const n of shown) {
+    const id = Number(n.id) || 0;
+    const count = Number(n.provinceCount) || 0;
+    nextCounts.set(id, count);
+
+    const row = document.createElement('div');
+    row.className = 'nation';
+    // 省份数变了就闪一下
+    const before = lastCounts.get(id);
+    if (lastCounts.size && before != null && count !== before) {
+      row.classList.add(count > before ? 'up' : 'down');
+    }
+
+    const color = colorOf(n.color);
+    row.innerHTML =
+      `<span class="bar" style="width:${Math.round((count / max) * 100)}%;background:${color}"></span>` +
+      `<span class="chip" style="background:${color}"></span>` +
+      `<span class="name">${n.leader ? '<span class="crown">♛</span>' : ''}${esc(n.name || '无名')}</span>` +
+      `<span class="count">${count}</span>`;
+    row.title = `${n.fullName || n.name || ''}｜${count} 个省份`;
+    row.onclick = () => invoke('api_camera', { kind: 'nation', id }).catch(() => {});
+    list.appendChild(row);
+  }
+
+  lastCounts = nextCounts;
+  countEl.textContent = `${cards.length} 个势力在世`;
+}
+
+async function refresh() {
+  if (rendering) return;
+  rendering = true;
+  try {
+    const [board, state] = await Promise.all([
+      invoke('api_board', { limit: MAX_ROWS, detailIds: [] }),
+      invoke('api_state').catch(() => null),
+    ]);
+    warn.classList.toggle('on', !!(state && state.connected === false));
+    if (board && board.ok) render(board.cards);
+    else if (board && board.error) warn.classList.add('on');
+  } catch {
+    warn.classList.add('on');
+  } finally {
+    rendering = false;
+  }
+}
+
+// 世界时钟：10 秒一次就够，别跟盘面抢 CDP
+async function refreshClock() {
+  try {
+    const snap = await invoke('api_board_snapshot');
+    const c = snap && snap.clock;
+    if (c && c.year != null) {
+      clockEl.textContent = c.month != null ? `第 ${c.year} 年 ${c.month} 月` : `第 ${c.year} 年`;
+    }
+  } catch { /* 时钟不是必需 */ }
+}
+
+// ── 窗口交互：拖动、缩放、关闭 ──
+document.addEventListener('mousedown', (event) => {
+  if (event.button !== 0 || !hasTauri) return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest('button, .nation, .resize-corner')) return;
+  if (!target.closest('.head') && !target.closest('.sub')) return;
+  event.preventDefault();
+  invoke('win_start_drag');
+}, true);
+
+let resize = null;
+document.querySelectorAll('[data-resize]').forEach((handle) => {
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !hasTauri) return;
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    resize = {
+      startX: event.screenX,
+      startY: event.screenY,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    document.body.style.userSelect = 'none';
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (!resize) return;
+    window.fms?.win?.setSize?.(
+      resize.width + event.screenX - resize.startX,
+      resize.height + event.screenY - resize.startY,
+    );
+  });
+  const end = () => { if (resize) { resize = null; document.body.style.userSelect = ''; } };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+});
+
+document.getElementById('closeBoard').onclick = () => invoke('board_close');
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') invoke('board_close');
+});
+
+// 有互动就顺手刷一次（礼物/加入会改省份数）
+if (hasTauri) {
+  window.__TAURI__.event.listen('fms-event', (event) => {
+    const kind = event?.payload?.kind;
+    if (kind === 'gift' || kind === 'test' || kind === 'join') refresh();
+  }).catch(() => {});
+}
+
+refresh();
+refreshClock();
+setInterval(refresh, REFRESH_MS);
+setInterval(refreshClock, 10000);
+</script>
+</body>
+</html>

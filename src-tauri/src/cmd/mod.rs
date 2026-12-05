@@ -83,6 +83,18 @@ pub async fn gifts_close(app: AppHandle) {
     }
 }
 
+#[tauri::command]
+pub async fn board_open(app: AppHandle) -> Result<(), String> {
+    crate::app::open_board(&app)
+}
+
+#[tauri::command]
+pub async fn board_close(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("board") {
+        let _ = w.close();
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════
 // 状态
 // ═══════════════════════════════════════════════════════════════

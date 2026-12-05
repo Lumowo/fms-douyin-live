@@ -40,7 +40,8 @@ const SHELL_SCRIPT: &str = r#"
       setSize: function (width, height) { return invoke('win_set_size', { width: width, height: height }); }
     },
     overlay: { close: function () { return invoke('overlay_close'); } },
-    gifts: { close: function () { return invoke('gifts_close'); } }
+    gifts: { close: function () { return invoke('gifts_close'); } },
+    board: { close: function () { return invoke('board_close'); } }
   };
 })();
 "#;
@@ -99,6 +100,7 @@ struct WindowLayout {
     main: Option<WindowBox>,
     overlay: Option<WindowBox>,
     gifts: Option<WindowBox>,
+    board: Option<WindowBox>,
 }
 
 fn layout_path() -> PathBuf {
@@ -119,7 +121,7 @@ fn save_layout(app: &AppHandle, force: bool) {
         *last = Some(Instant::now());
     }
     let mut layout = load_layout();
-    for label in ["main", "overlay", "gifts"] {
+    for label in ["main", "overlay", "gifts", "board"] {
         if let Some(w) = app.get_webview_window(label) {
             // 最小化时 outer_position 会返回 -32000 之类的无效值，跳过以免覆盖正确布局
             if w.is_minimized().unwrap_or(false) { continue; }
@@ -135,7 +137,12 @@ fn save_layout(app: &AppHandle, force: bool) {
                 (p.x, p.y, s.width, s.height)
             };
             let box_ = WindowBox { x, y, width, height, maximized: max };
-            let slot = match label { "main" => &mut layout.main, "overlay" => &mut layout.overlay, _ => &mut layout.gifts };
+            let slot = match label {
+                "main" => &mut layout.main,
+                "overlay" => &mut layout.overlay,
+                "board" => &mut layout.board,
+                _ => &mut layout.gifts,
+            };
             *slot = Some(box_);
         }
     }
@@ -306,6 +313,46 @@ pub(crate) fn open_gifts(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 势力盘：给观众看各国排名的一栏（OBS 浏览器源也可直接指向 board.html）
+pub(crate) fn open_board(app: &AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("board") {
+        let _ = w.show();
+        return Ok(());
+    }
+    let icon = Image::from_bytes(WINDOW_ICON).map_err(|e| e.to_string())?;
+    let window = WebviewWindowBuilder::new(app, "board", WebviewUrl::App("board.html".into()))
+        .title("势力盘")
+        .icon(icon).map_err(|e| e.to_string())?
+        .inner_size(300.0, 520.0)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .min_inner_size(220.0, 200.0)
+        .shadow(false)
+        .data_directory(webview_data_dir())
+        .initialization_script(SHELL_SCRIPT)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    // 恢复上次位置；没有记录时贴在屏幕右侧、礼物说明下方
+    if let Some(saved) = load_layout().board.as_ref() {
+        apply_layout(&window, Some(saved));
+    } else if let Ok(Some(monitor)) = window.primary_monitor() {
+        let area = monitor.work_area();
+        let scale = monitor.scale_factor();
+        let margin = (48.0 * scale).round() as i32;
+        let width = (300.0 * scale).round() as i32;
+        let x = area.position.x + area.size.width as i32 - width - margin;
+        let y = area.position.y + margin + (480.0 * scale).round() as i32 + (16.0 * scale).round() as i32;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    let _ = window.show();
+    Ok(())
+}
+
 // ═══════════════════════════════════════════════════════════════
 // 托盘
 // ═══════════════════════════════════════════════════════════════
@@ -314,8 +361,9 @@ fn create_tray(app: &AppHandle) -> Result<(), String> {
     let show = MenuItem::with_id(app, "show", "打开控制台", true, None::<&str>).map_err(|e| e.to_string())?;
     let overlay = MenuItem::with_id(app, "overlay", "打开互动面板", true, None::<&str>).map_err(|e| e.to_string())?;
     let gifts = MenuItem::with_id(app, "gifts", "打开玩法与礼物说明", true, None::<&str>).map_err(|e| e.to_string())?;
+    let board = MenuItem::with_id(app, "board", "打开势力盘", true, None::<&str>).map_err(|e| e.to_string())?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>).map_err(|e| e.to_string())?;
-    let menu = Menu::with_items(app, &[&show, &overlay, &gifts, &quit]).map_err(|e| e.to_string())?;
+    let menu = Menu::with_items(app, &[&show, &overlay, &gifts, &board, &quit]).map_err(|e| e.to_string())?;
 
     TrayIconBuilder::new()
         .icon(Image::from_bytes(TRAY_ICON).map_err(|e| e.to_string())?)
@@ -326,6 +374,7 @@ fn create_tray(app: &AppHandle) -> Result<(), String> {
             "show" => show_main(app),
             "overlay" => { let _ = open_overlay(app); }
             "gifts" => { let _ = open_gifts(app); }
+            "board" => { let _ = open_board(app); }
             "quit" => { save_layout(app, true); app.exit(0); }
             _ => {}
         })
@@ -420,6 +469,8 @@ fn run_inner(config_path: Option<PathBuf>) -> Result<(), String> {
             crate::cmd::overlay_close,
             crate::cmd::gifts_open,
             crate::cmd::gifts_close,
+            crate::cmd::board_open,
+            crate::cmd::board_close,
             // 业务 API
             crate::cmd::api_state,
             crate::cmd::api_comment,
