@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>互动动态</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    color: #fff;
+    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 固定尺寸的竖向面板：窗口与面板同大小 */
+  #changes {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 14px 16px;
+    border-radius: 10px;
+    background: rgba(12, 10, 8, 0.64);
+    border: 1px solid rgba(224, 184, 114, 0.18);
+    backdrop-filter: blur(9px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+    -webkit-app-region: drag;
+    cursor: move;
+  }
+
+  .head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 8px;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    color: #f0cd8b;
+    opacity: .96;
+    flex: 0 0 auto;
+  }
+  .head .grip {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    letter-spacing: 0;
+    color: rgba(232, 195, 122, .55);
+    opacity: 0;
+    transition: opacity .15s;
+  }
+  .head .title { text-align: center; }
+  .head .close {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    -webkit-app-region: no-drag;
+    border: 0;
+    background: transparent;
+    color: #9b9384;
+    font-size: 13px;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity .15s, background .12s, color .12s;
+    font-family: inherit;
+  }
+  #changes:hover .head .grip,
+  #changes:hover .head .close { opacity: 1; }
+  .head .close:hover { background: #b8392c; color: #fff; }
+
+  #warn {
+    font-size: 11.5px;
+    letter-spacing: .08em;
+    color: #ff9d92;
+    margin: 0 0 6px;
+    display: none;
+    flex: 0 0 auto;
+  }
+  #warn.on { display: block; }
+
+  /* 互动列表：旧消息在上，新消息追加到底部，可向上滚动查看历史 */
+  #changeList {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    border-top: 1px dashed rgba(224, 184, 114, 0.16);
+    padding: 7px 2px 0 0;
+    -webkit-app-region: no-drag;
+    cursor: default;
+  }
+  #changeList:empty { display: none; }
+  #changeList::-webkit-scrollbar { width: 5px; }
+  #changeList::-webkit-scrollbar-thumb { background: rgba(224, 184, 114, .3); border-radius: 3px; }
+  #changeList::-webkit-scrollbar-thumb:hover { background: rgba(224, 184, 114, .55); }
+  #changeList::-webkit-scrollbar-track { background: transparent; }
+
+  #jump {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    display: none;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 11px;
+    border: 1px solid rgba(224, 184, 114, .45);
+    border-radius: 999px;
+    background: rgba(26, 21, 14, .94);
+    color: #f0cd8b;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .42);
+  }
+  #jump.on { display: inline-flex; }
+  #jump:hover { background: rgba(66, 51, 28, .96); }
+
+  .row {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.45;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .75);
+    animation: rise .32s cubic-bezier(.2, .9, .3, 1);
+    flex: 0 0 auto;
+  }
+  .row .dot {
+    width: 5px;
+    height: 5px;
+    flex: 0 0 5px;
+    margin-top: 5px;
+    border-radius: 50%;
+    background: #e0b872;
+    opacity: .75;
+  }
+  .row .txt {
+    min-width: 0;
+    color: #f6f1e7;
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  /* 指令失败：红色标记 + 偏红文字，保留失败原因 */
+  .row.bad .dot { background: #ff7a6b; opacity: .95; }
+  .row.bad .txt { color: #ffb4a8; }
+
+  @keyframes rise {
+    from { transform: translateY(8px); opacity: 0; }
+    to { transform: none; }
+  }
+
+  #empty {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-top: 1px dashed rgba(224, 184, 114, 0.16);
+    font-size: 13px;
+    letter-spacing: .12em;
+    color: rgba(255, 255, 255, .3);
+  }
+  #empty.hidden { display: none; }
+
+  .resize-edge {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 8px;
+    cursor: ns-resize;
+    touch-action: none;
+    -webkit-app-region: no-drag;
+    z-index: 5;
+  }
+  .resize-corner {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 18px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: rgba(232, 195, 122, .5);
+    cursor: nwse-resize;
+    touch-action: none;
+    -webkit-app-region: no-drag;
+    opacity: 0;
+    transition: opacity .15s;
+    z-index: 6;
+  }
+  #changes:hover .resize-corner { opacity: 1; }
+</style>
+</head>
+<body>
+<section id="changes">
+  <div class="head">
+    <span class="grip">⠿</span>
+    <span class="title">互动动态</span>
+    <button class="close" id="closeOverlay" title="关闭（Esc）">✕</button>
+  </div>
+  <div id="warn">游戏未连接</div>
+
+  <div id="empty">等待观众互动…</div>
+  <div id="changeList"></div>
+  <button id="jump" type="button">↓ 新消息</button>
+
+  <div class="resize-edge" data-resize="south" title="拖动调整高度"></div>
+  <div class="resize-corner" data-resize="southEast" title="拖动调整大小">◢</div>
+</section>
+
+<script>
+async function tauriInvoke(cmd, args = {}) {
+  return await window.__TAURI__.core.invoke(cmd, args);
+}
+
+const MAX_ROWS = 300;
+const list = document.getElementById('changeList');
+const warn = document.getElementById('warn');
+const emptyBox = document.getElementById('empty');
+const jump = document.getElementById('jump');
+const seen = new Set();
+let seeded = false;
+
+function atBottom() {
+  return list.scrollHeight - list.scrollTop - list.clientHeight < 20;
+}
+
+function scrollToBottom() {
+  list.scrollTop = list.scrollHeight;
+  jump.classList.remove('on');
+}
+
+// 只显示与观众指令相关的回应：加入势力（含失败原因）、礼物/测试动作（含失败原因）、点赞里程碑奖励
+function isShown(e) {
+  if (!e || !e.id) return false;
+  if (e.ignored || e.duplicate) return false;
+  if (e.kind === 'like') return !!e.milestone && e.ok !== false;
+  return e.kind === 'join' || e.kind === 'gift' || e.kind === 'test';
+}
+
+function appendEvent(e) {
+  if (!isShown(e) || seen.has(e.id)) return false;
+  seen.add(e.id);
+  const row = document.createElement('div');
+  row.className = e.ok === false || e.skipped ? 'row bad' : 'row';
+  row.innerHTML = `<span class="dot"></span><span class="txt">${esc(e.message || e.text || '')}</span>`;
+  list.appendChild(row);
+  while (list.children.length > MAX_ROWS) list.removeChild(list.firstElementChild);
+  emptyBox.classList.add('hidden');
+  return true;
+}
+
+// 新消息追加到底部：停在底部时自动跟随，往上翻看历史时不打扰
+function addEvent(e) {
+  const stick = !list.children.length || atBottom();
+  if (!appendEvent(e)) return;
+  if (stick) scrollToBottom();
+  else if (list.scrollHeight > list.clientHeight) jump.classList.add('on');
+}
+
+jump.onclick = scrollToBottom;
+list.addEventListener('scroll', () => {
+  if (atBottom()) jump.classList.remove('on');
+});
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function loadStatus() {
+  try {
+    const s = await tauriInvoke('api_state');
+    warn.classList.toggle('on', !s.connected);
+    if (!seeded && Array.isArray(s.events)) {
+      seeded = true;
+      for (const e of s.events) appendEvent(e);
+      scrollToBottom();
+    }
+  } catch {
+    warn.classList.add('on');
+  }
+}
+
+let resize = null;
+
+document.querySelectorAll('[data-resize]').forEach((handle) => {
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    resize = {
+      both: handle.dataset.resize === 'southEast',
+      startX: event.screenX,
+      startY: event.screenY,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    document.body.style.userSelect = 'none';
+  });
+
+  handle.addEventListener('pointermove', (event) => {
+    if (!resize) return;
+    const width = resize.both ? resize.width + event.screenX - resize.startX : resize.width;
+    const height = resize.height + event.screenY - resize.startY;
+    window.fms?.win?.setSize?.(width, height);
+  });
+
+  const end = () => {
+    if (!resize) return;
+    resize = null;
+    document.body.style.userSelect = '';
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+});
+
+document.getElementById('closeOverlay').onclick = () => tauriInvoke('overlay_close');
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') tauriInvoke('overlay_close');
+});
+
+// 透明无边框窗口拖拽：.head 区域
+document.addEventListener('mousedown', (event) => {
+  if (event.button !== 0) return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest('button, a, input, select, textarea, .close, .resize-corner')) return;
+  if (!target.closest('.head')) return;
+  event.preventDefault();
+  tauriInvoke('win_start_drag');
+}, true);
+
+window.__TAURI__.event.listen('fms-event', (event) => {
+  const entry = event.payload;
+  if (!entry || !entry.id) return;
+  addEvent(entry);
+  if (entry.kind === 'system') loadStatus();
+}).catch((err) => {
+  console.error('FMS: 事件监听注册失败', err);
+});
+
+loadStatus();
+setInterval(loadStatus, 5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,1837 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>FMS 互动台</title>
+<style>
+  :root {
+    --bg: #f2f4f8;
+    --bg-grad:
+      radial-gradient(1200px 520px at 10% -10%, #ffffff 0%, rgba(255, 255, 255, 0) 55%),
+      radial-gradient(900px 420px at 100% 0%, #faf5ec 0%, rgba(250, 245, 236, 0) 60%);
+    --surface: #ffffff;
+    --surface-2: #f7f9fc;
+    --line: #e8ebf0;
+    --line-strong: #d6dbe2;
+    --text: #1a202c;
+    --muted: #5b6472;
+    --faint: #959caa;
+    --accent: #b0722e;
+    --accent-strong: #8a5119;
+    --accent-soft: #f7efe2;
+    --ok: #2b8a55;
+    --bad: #c23b2e;
+    --info: #2b6cb0;
+    --radius: 14px;
+    --radius-sm: 9px;
+    --radius-xs: 7px;
+    --gap: 12px;
+    --pad: 16px;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 3px 10px rgba(16, 24, 40, .05);
+    --shadow-hover: 0 4px 16px rgba(16, 24, 40, .08);
+    --shadow-lg: 0 10px 30px rgba(16, 24, 40, .12);
+    --ring: 0 0 0 3px rgba(176, 114, 46, .16);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-grad), var(--bg);
+    color: var(--text);
+    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font-family: inherit; }
+  ::selection { background: rgba(176, 114, 46, .18); }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #d6dae1; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #c2c8d1; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- 框架 ---------- */
+  .app { display: flex; height: 100%; }
+
+  .sidebar {
+    width: 212px;
+    flex: 0 0 212px;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+    padding: 14px 10px 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 6px 14px;
+    -webkit-app-region: drag;
+  }
+  .brand img {
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    box-shadow: 0 3px 10px rgba(168, 106, 44, .22);
+    -webkit-user-drag: none;
+  }
+  .brand-name { font-size: 13.5px; font-weight: 700; letter-spacing: .01em; }
+  .brand-sub { font-size: 10px; color: var(--faint); margin-top: 2px; letter-spacing: .04em; }
+
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 9px 11px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition: background .14s, color .14s, transform .14s;
+    -webkit-app-region: no-drag;
+  }
+  .nav-item svg { width: 15px; height: 15px; flex: 0 0 15px; opacity: .8; }
+  .nav-item:hover { background: var(--surface-2); color: var(--text); }
+  .nav-item:focus-visible { outline: none; box-shadow: var(--ring); }
+  .nav-item.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+  .nav-item.active svg { opacity: 1; }
+  .nav-item.active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
+  .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+  .status-block {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: linear-gradient(180deg, #fafbfc, #f5f6f8);
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .status-row { display: flex; align-items: center; gap: 7px; font-size: 11.5px; }
+  .status-row.muted { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .status-row b { color: var(--accent-strong); font-weight: 600; }
+  .status-row .sep { color: var(--faint); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); flex: 0 0 7px; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(47, 125, 79, .14); }
+  .version { font-size: 10px; color: var(--faint); text-align: center; letter-spacing: .05em; }
+
+  .main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+
+  .topbar {
+    height: 56px;
+    flex: 0 0 56px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px 0 20px;
+    background: rgba(255, 255, 255, .82);
+    backdrop-filter: saturate(180%) blur(12px);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 1px 0 rgba(16, 24, 40, .03), 0 4px 16px rgba(16, 24, 40, .04);
+    -webkit-app-region: drag;
+  }
+  .page-title h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: .01em; }
+  .page-title p { margin: 3px 0 0; font-size: 10.5px; color: var(--faint); letter-spacing: .02em; }
+  .spacer { flex: 1 1 auto; }
+  .top-actions { display: flex; align-items: center; gap: 8px; -webkit-app-region: no-drag; }
+
+  .win-controls {
+    display: flex;
+    gap: 2px;
+    margin-left: 6px;
+    padding-left: 8px;
+    border-left: 1px solid var(--line);
+  }
+  .win-controls button {
+    width: 32px;
+    height: 28px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    display: grid;
+    place-items: center;
+    transition: background .12s, color .12s;
+  }
+  .win-controls button:hover { background: #eef0f4; color: var(--text); }
+  .win-controls button.close:hover { background: #e74c3c; color: #fff; }
+
+  .offline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 12px 0;
+    padding: 9px 13px;
+    background: #fff7ed;
+    border: 1px solid #f3d9b1;
+    border-radius: var(--radius-sm);
+    flex: 0 0 auto;
+  }
+  .offline-text { flex: 1 1 auto; font-size: 11.5px; color: #8a5a1e; }
+  .offline-text b { margin-right: 8px; }
+  .offline.hidden { display: none; }
+
+  .content { flex: 1 1 auto; min-height: 0; padding: 12px 14px 14px; display: flex; }
+  .panel-view { flex: 1 1 auto; min-width: 0; min-height: 0; }
+  .panel-view:not(.hidden) { animation: panelIn .18s ease; }
+  @keyframes panelIn {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: none; }
+  }
+  .panel-view.hidden { display: none !important; }
+
+  /* ---------- 通用组件 ---------- */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    transition: box-shadow .18s ease, border-color .18s ease, transform .18s ease;
+  }
+  .card:hover { box-shadow: var(--shadow-hover); border-color: var(--line-strong); }
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 11px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+    flex: 0 0 auto;
+  }
+  .card-head h2 {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: .01em;
+    display: flex;
+    align-items: center;
+  }
+  .card-head h2::before {
+    content: "";
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, var(--accent), var(--accent-strong));
+    margin-right: 8px;
+    flex: 0 0 3px;
+  }
+  .card-head .hint { margin-left: auto; }
+  .hint { font-size: 11px; color: var(--faint); font-weight: 400; }
+  .hint.mt { margin-top: 9px; }
+  .hint.bad { color: var(--bad); }
+  .hint.ok { color: var(--ok); }
+  .hint.hidden { display: none; }
+
+  .btn {
+    height: 34px;
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background .14s, border-color .14s, color .14s, box-shadow .14s, transform .14s;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+  }
+  .btn:hover { background: #f6f7f9; border-color: #c3c9d2; }
+  .btn:active { transform: translateY(1px); }
+  .btn:focus-visible, .chip:focus-visible { outline: none; box-shadow: var(--ring); }
+  .btn.primary { background: linear-gradient(180deg, #bd803a, var(--accent)); border-color: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(176, 114, 46, .25); }
+  .btn.primary:hover { background: linear-gradient(180deg, var(--accent), var(--accent-strong)); border-color: var(--accent-strong); box-shadow: 0 4px 14px rgba(176, 114, 46, .32); }
+  .btn.tiny { height: 26px; padding: 0 9px; font-size: 11.5px; border-radius: var(--radius-xs); }
+  .btn.full { width: 100%; }
+  .mt { margin-top: 11px; }
+
+  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; letter-spacing: .03em; }
+  input, select {
+    width: 100%;
+    height: 34px;
+    padding: 0 11px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+    transition: border-color .14s, box-shadow .14s;
+  }
+  input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(176, 114, 46, .14); }
+  input::placeholder { color: #b3b9c2; }
+  select { padding-right: 26px; }
+
+  .row { display: flex; gap: 12px; align-items: flex-end; }
+  .grow { flex: 1 1 0; min-width: 0; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--faint);
+    padding: 0 10px 8px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+    z-index: 2;
+  }
+  td {
+    padding: 8px 10px;
+    font-size: 12.5px;
+    border-bottom: 1px solid #f1f2f5;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover td { background: var(--surface-2); }
+  .empty { color: var(--faint); font-size: 12px; padding: 18px 4px; text-align: center; }
+  .scroll-y { overflow-y: auto; min-height: 0; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; }
+  .chip {
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--surface);
+    cursor: pointer;
+    white-space: nowrap;
+    font-family: inherit;
+    transition: border-color .14s, color .14s, background .14s, transform .14s;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-soft); transform: translateY(-1px); }
+  .chip .n {
+    color: var(--muted);
+    font-size: 10px;
+    margin-left: 6px;
+    background: #f1f3f6;
+    border-radius: 999px;
+    padding: 0 6px;
+    line-height: 15px;
+    display: inline-block;
+    vertical-align: 1px;
+  }
+
+  /* ---------- 数据页 ---------- */
+  .panel-view[data-panel="data"] { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; flex: 0 0 auto; }
+  .stat {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 12px 15px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    transition: box-shadow .18s ease, transform .18s ease, border-color .18s ease;
+  }
+  .stat:hover { box-shadow: var(--shadow-hover); border-color: var(--line-strong); transform: translateY(-1px); }
+  .stat .k { font-size: 10.5px; color: var(--faint); letter-spacing: .07em; text-transform: uppercase; }
+  .stat .v { margin-top: 3px; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); line-height: 1.12; }
+  .stat.accent-bad .v { color: var(--bad); }
+  .stat-ico {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+  .stat-ico svg { width: 17px; height: 17px; }
+
+  .avatar {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-size: 10.5px;
+    font-weight: 600;
+    margin-right: 6px;
+    vertical-align: -5px;
+  }
+  #members td:first-child { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11px; color: #565d6a; }
+  #changeRows td:last-child { color: var(--accent-strong); font-weight: 500; }
+
+  .data-top {
+    display: grid;
+    grid-template-columns: minmax(0, 330px) minmax(0, 1fr);
+    gap: 10px;
+    flex: 0 0 220px;
+    min-height: 0;
+  }
+  .data-bottom {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 10px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .data-bottom .card { min-height: 0; }
+  .data-bottom .scroll-y { flex: 1 1 auto; }
+
+  #nations { flex: 1 1 auto; overflow-y: auto; align-content: flex-start; }
+  #nations > .empty {
+    width: 100%;
+    border: 1px dashed var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface-2);
+    padding: 20px 8px;
+  }
+
+  /* ---------- 卡片标签页（测试 / 设置） ---------- */
+  .panel-view[data-panel="test"],
+  .panel-view[data-panel="settings"] {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    padding-right: 2px;
+  }
+  .card-tabs { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
+  .card-tab {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+  }
+  .card-tab:hover { color: var(--text); border-color: var(--line-strong); }
+  .card-tab.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-strong);
+    font-weight: 600;
+  }
+  .tab-cards {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .tab-card { flex: 0 0 auto; }
+  .tab-card.hidden { display: none; }
+  .stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .sub-block { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .sub-title { font-size: 10.5px; color: var(--muted); margin-bottom: 7px; letter-spacing: .03em; }
+
+  #testActions { min-height: 26px; }
+  #testActionResult { color: var(--muted); }
+  #testActionResult.ok { color: var(--ok); }
+  #testActionResult.bad { color: var(--bad); }
+
+  /* ---------- 设置页 ---------- */
+  .gift-id {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 11.5px;
+    background: #f4f5f7;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 6px;
+    color: #3c4250;
+  }
+  .dy-status { margin-top: 9px; font-size: 11.5px; color: var(--muted); }
+  .dy-status b { color: var(--text); font-weight: 600; }
+
+  /* ---------- 事件流 ---------- */
+  .log { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .item {
+    display: grid;
+    grid-template-columns: 58px 52px minmax(0, 1fr);
+    gap: 10px;
+    align-items: baseline;
+    padding: 6px 8px;
+    border-bottom: 1px dashed #eef0f3;
+    font-size: 12px;
+  }
+  .item:last-child { border-bottom: 0; }
+  .item .t { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 10.5px; }
+  .item .k {
+    display: inline-block;
+    min-width: 46px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #f2f4f7;
+    font-size: 9px;
+    line-height: 16px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    text-align: center;
+    color: var(--muted);
+  }
+  .item .m { color: #3c4250; line-height: 1.45; word-break: break-word; }
+  .item.ok .k { background: #e9f5ee; color: var(--ok); }
+  .item.bad .k { background: #fdecea; color: var(--bad); }
+  .item.bad .m { color: var(--bad); }
+  .item.sys .k { background: #eaf2fb; color: var(--info); }
+  .item.change .k { background: #f7efe2; color: var(--accent); }
+  .item.change .m { color: var(--accent-strong); }
+
+  .log:empty::before {
+    content: "暂无事件";
+    display: block;
+    text-align: center;
+    color: var(--faint);
+    font-size: 11.5px;
+    padding: 26px 0;
+  }
+
+  /* ---------- AI 解说 ---------- */
+  .narrator-bubble {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    width: 340px;
+    max-width: calc(100vw - 44px);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    padding: 12px 14px;
+    z-index: 60;
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity .3s ease, transform .3s ease;
+  }
+  .narrator-bubble.hidden { opacity: 0; transform: translateY(12px); pointer-events: none; }
+  .narrator-bubble .nb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .narrator-bubble .nb-avatar {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .narrator-bubble .nb-title { font-size: 11px; letter-spacing: .06em; color: var(--accent-strong); font-weight: 600; }
+  .narrator-bubble .nb-time { margin-left: auto; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .narrator-bubble .nb-text { font-size: 13px; line-height: 1.55; color: var(--text); word-break: break-word; }
+  .narrator-bubble[data-tone="war"] { border-left-color: var(--bad); }
+  .narrator-bubble[data-tone="rise"] { border-left-color: var(--ok); }
+  .narrator-bubble[data-tone="fall"] { border-left-color: var(--info); }
+  .narrator-bubble[data-tone="test"] { border-left-color: var(--faint); }
+
+  .narrator-list { display: flex; flex-direction: column; }
+  .narrator-row {
+    display: grid;
+    grid-template-columns: 54px 40px minmax(0, 1fr);
+    gap: 8px;
+    align-items: baseline;
+    padding: 6px 2px;
+    border-bottom: 1px dashed #eef0f3;
+    font-size: 12px;
+  }
+  .narrator-row:last-child { border-bottom: 0; }
+  .narrator-row .t { color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .narrator-row .k {
+    font-size: 9px;
+    line-height: 16px;
+    text-align: center;
+    border-radius: 999px;
+    background: #f2f4f7;
+    color: var(--muted);
+    letter-spacing: .06em;
+  }
+  .narrator-row .m { color: #3c4250; line-height: 1.45; word-break: break-word; }
+  .narrator-row.war .k { background: #fdecea; color: var(--bad); }
+  .narrator-row.rise .k { background: #e9f5ee; color: var(--ok); }
+  .narrator-row.fall .k { background: #eaf2fb; color: var(--info); }
+  .narrator-row.macro .k { background: var(--accent-soft); color: var(--accent-strong); }
+
+  .progress {
+    height: 6px;
+    border-radius: 999px;
+    background: #eef1f5;
+    overflow: hidden;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width .35s ease;
+  }
+
+  @media (max-width: 1040px) {
+    .sidebar { width: 188px; flex-basis: 188px; }
+    .data-top { grid-template-columns: minmax(0, 1fr); flex-basis: auto; }
+    .data-top .card { min-height: 150px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="/icon.png" alt="" />
+      <div>
+        <div class="brand-name">FMS 互动台</div>
+        <div class="brand-sub">架空地图模拟器</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-tab="data">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
+        <span>数据</span>
+      </button>
+      <button class="nav-item" data-tab="test">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg>
+        <span>测试</span>
+      </button>
+      <button class="nav-item" data-tab="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+        <span>设置</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="status-block">
+        <div class="status-row"><span id="dot" class="dot"></span><span id="connText">连接中…</span></div>
+        <div class="status-row muted"><span id="liveTime">00:00:00</span><span class="sep">·</span>礼物 <b id="liveGifts">0</b></div>
+      </div>
+      <div class="version" id="appVersion">v0.2.0</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="page-title">
+        <h1 id="pageTitle">数据总览</h1>
+        <p id="pageSub">观众、势力与本次直播变动</p>
+      </div>
+      <span class="spacer"></span>
+      <div class="top-actions">
+        <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('overlay_open')">互动面板</a>
+        <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('gifts_open')">玩法与礼物</a>
+        <button class="btn" id="reconnect">重连游戏</button>
+        <div class="win-controls">
+          <button id="winMin" title="最小化">—</button>
+          <button id="winMax" title="最大化">□</button>
+          <button id="winClose" class="close" title="关闭">✕</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="offline" class="offline hidden">
+      <div class="offline-text"><b>游戏未连接</b><span id="offlineReason">互动需要游戏以调试模式运行。</span></div>
+      <button class="btn primary" id="launchGame">启动游戏</button>
+      <button class="btn" id="restartGame">重启游戏</button>
+    </div>
+
+    <main class="content">
+      <!-- 数据 -->
+      <section class="panel-view" data-panel="data">
+        <div class="stats">
+          <div class="stat">
+            <div>
+              <div class="k">观众总数</div>
+              <div class="v" id="statViewers">0</div>
+            </div>
+            <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+          </div>
+          <div class="stat">
+            <div>
+              <div class="k">覆盖势力</div>
+              <div class="v" id="statNations">0</div>
+            </div>
+            <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h10l-1.6 3.2L15 10H5"/></svg></span>
+          </div>
+          <div class="stat">
+            <div>
+              <div class="k">点赞总数</div>
+              <div class="v" id="statLikes">0</div>
+            </div>
+            <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 5.6a5.5 5.5 0 0 0-7.8 0L12 6.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 22l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"/></svg></span>
+          </div>
+          <div class="stat">
+            <div>
+              <div class="k">待执行</div>
+              <div class="v" id="statQueue">0</div>
+            </div>
+            <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+          </div>
+        </div>
+
+        <div class="data-top">
+          <div class="card">
+            <div class="card-head"><h2>势力列表</h2><span id="nationCount" class="hint"></span></div>
+            <div id="nations" class="chips"><div class="empty">等待游戏连接…</div></div>
+            <div class="hint mt">点击势力名会跳到「测试」页并填入「加入 势力名」</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>观众归属</h2><span id="memberCount" class="hint"></span></div>
+            <div class="scroll-y">
+              <table>
+                <thead><tr><th>观众 ID</th><th>昵称</th><th>势力</th></tr></thead>
+                <tbody id="members"><tr><td colspan="3" class="empty">暂无</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="data-bottom">
+          <div class="card">
+            <div class="card-head"><h2>本次变动</h2><span id="changeCount" class="hint"></span></div>
+            <div class="scroll-y">
+              <table>
+                <thead><tr><th>时间</th><th>观众</th><th>势力</th><th>变动</th></tr></thead>
+                <tbody id="changeRows"><tr><td colspan="4" class="empty">暂无</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>事件流</h2><span class="hint">实时</span></div>
+            <div id="log" class="log"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 测试 -->
+      <section class="panel-view hidden" data-panel="test">
+        <div class="card-tabs" data-card-tabs>
+          <button class="card-tab active" data-card-tab="gift">模拟礼物</button>
+          <button class="card-tab" data-card-tab="comment">模拟弹幕</button>
+          <button class="card-tab" data-card-tab="like">模拟点赞</button>
+          <button class="card-tab" data-card-tab="map">地图</button>
+        </div>
+        <div class="tab-cards">
+        <div class="card tab-card" data-card-panel="gift">
+          <div class="card-head"><h2>模拟礼物</h2></div>
+          <div class="row">
+            <div class="grow">
+              <label>观众 ID</label>
+              <input id="giftUser" value="u001" />
+            </div>
+            <div class="grow">
+              <label>昵称</label>
+              <input id="giftName" value="测试观众" />
+            </div>
+          </div>
+          <label class="mt">礼物</label>
+          <select id="giftSelect"></select>
+          <button class="btn primary full mt" id="sendGift">送出礼物</button>
+          <div class="hint mt">未加入势力的观众送礼会被忽略</div>
+
+          <div class="sub-block">
+            <div class="sub-title">直接触发动作（免礼物）</div>
+            <div id="testActions" class="chips"></div>
+            <div class="hint mt" id="testActionResult">先用上方发送「加入 势力名」，再点动作</div>
+          </div>
+        </div>
+
+        <div class="card tab-card hidden" data-card-panel="comment">
+            <div class="card-head"><h2>模拟弹幕</h2></div>
+            <div class="row">
+              <div class="grow">
+                <label>观众 ID</label>
+                <input id="commentUser" value="u001" />
+              </div>
+              <div class="grow">
+                <label>昵称</label>
+                <input id="commentName" value="测试观众" />
+              </div>
+            </div>
+            <label class="mt">弹幕内容</label>
+            <input id="commentText" placeholder="加入 魏国" />
+            <button class="btn primary full mt" id="sendComment">发送弹幕</button>
+            <div class="hint mt">发「加入 势力名」即可加入已有势力</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="like">
+            <div class="card-head"><h2>模拟点赞</h2><span id="likeTotal" class="hint"></span></div>
+            <div class="row">
+              <div class="grow">
+                <label>观众 ID</label>
+                <input id="likeUser" value="u001" />
+              </div>
+              <div style="width:78px">
+                <label>数量</label>
+                <input id="likeCount" type="number" min="1" value="1" />
+              </div>
+              <button class="btn" id="sendLike">点赞</button>
+            </div>
+            <div class="hint mt">每个观众每累计 <b id="likeHintCount">100</b> 赞，给自己所在势力 +1 军队（同一观众冷却内最多 1 次）</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="map">
+            <div class="card-head"><h2>地图</h2><span class="hint">本机存档</span></div>
+            <label>选择存档</label>
+            <div class="row">
+              <div class="grow">
+                <select id="mapSelect"><option value="">请先连接游戏…</option></select>
+              </div>
+              <button class="btn" id="mapRefresh">刷新</button>
+            </div>
+            <button class="btn primary full mt" id="mapLoad">加载选中存档</button>
+            <div id="mapResult" class="hint mt"></div>
+            <div class="hint mt">加载后会清空当前观众归属，观众需重新发送「加入 势力名」。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 设置 -->
+      <section class="panel-view hidden" data-panel="settings">
+        <div class="card-tabs" data-card-tabs>
+          <button class="card-tab active" data-card-tab="giftRule">设置礼物</button>
+          <button class="card-tab" data-card-tab="narrator">AI 解说</button>
+          <button class="card-tab" data-card-tab="douyin">抖音直播间</button>
+          <button class="card-tab" data-card-tab="likeReward">点赞奖励</button>
+          <button class="card-tab" data-card-tab="shell">桌面与启动</button>
+        </div>
+        <div class="tab-cards">
+        <div class="card tab-card" data-card-panel="giftRule">
+          <div class="card-head"><h2>设置礼物</h2></div>
+          <div class="scroll-y" style="max-height:190px">
+            <table>
+              <thead><tr><th>礼物 ID</th><th>触发动作</th><th></th></tr></thead>
+              <tbody id="giftRuleRows"><tr><td colspan="3" class="empty">暂无配置</td></tr></tbody>
+            </table>
+          </div>
+          <div class="sub-block">
+            <div class="sub-title">添加 / 修改映射</div>
+            <label>礼物名称或数字 ID</label>
+            <input id="newGiftId" placeholder="如 小心心，或数字 ID 673" />
+            <label class="mt">触发动作</label>
+            <select id="newGiftAction"></select>
+            <div class="hint mt" id="giftActionHint"></div>
+            <button class="btn primary full mt" id="addGiftRule">保存映射</button>
+            <div class="hint mt" id="seenGifts">同 ID 会覆盖原映射</div>
+          </div>
+          <div class="hint mt">设置方法：先连上直播间并让观众送一个礼物，上面会出现「出现但未配置」的礼物，点一下自动填入，再选动作保存即可。测试页的 mock.gift.* 只用于模拟。</div>
+        </div>
+
+          <div class="card tab-card hidden" data-card-panel="narrator">
+            <div class="card-head"><h2>AI 解说</h2><span id="narratorState" class="hint">已关闭</span></div>
+            <label style="display:flex;align-items:center;gap:8px">
+              <input id="narratorEnabled" type="checkbox" style="width:auto" /> 开启解说（定时播报局势与重要事件）
+            </label>
+            <label class="mt" style="display:flex;align-items:center;gap:8px">
+              <input id="narratorVoice" type="checkbox" style="width:auto" /> 语音播报（GPT-SoVITS）
+            </label>
+            <div class="row mt">
+              <div class="grow">
+                <label>音量</label>
+                <input id="narratorVolume" type="number" min="0" max="1" step="0.05" value="0.8" />
+              </div>
+              <div class="grow">
+                <label>快讯间隔（秒）</label>
+                <input id="narratorGap" type="number" min="1" max="120" value="8" />
+              </div>
+            </div>
+            <div class="row mt">
+              <div class="grow">
+                <label>宏观间隔（秒，0 关闭）</label>
+                <input id="narratorMacro" type="number" min="0" max="3600" value="180" />
+              </div>
+              <div class="grow">
+                <label>语速</label>
+                <input id="narratorSpeed" type="number" min="0.5" max="2" step="0.05" value="1" />
+              </div>
+            </div>
+            <label class="mt">GPT-SoVITS 接口</label>
+            <input id="narratorUrl" placeholder="http://127.0.0.1:9880/tts" />
+            <label class="mt">参考音频路径（服务端本地路径）</label>
+            <input id="narratorRef" placeholder="D:\GPT-SoVITS\ref\voice.wav" />
+            <label class="mt">参考音频文本</label>
+            <input id="narratorPrompt" placeholder="参考音频对应的台词" />
+            <div class="row mt">
+              <div class="grow">
+                <label>参考语言</label>
+                <input id="narratorPromptLang" value="zh" />
+              </div>
+              <div class="grow">
+                <label>合成语言</label>
+                <input id="narratorTextLang" value="zh" />
+              </div>
+            </div>
+            <div class="row mt">
+              <button class="btn primary grow" id="saveNarrator">保存</button>
+              <button class="btn" id="testNarrator">试听</button>
+            </div>
+            <div class="sub-block">
+              <div class="sub-title">GPT-SoVITS 语音引擎</div>
+              <label>安装目录</label>
+              <input id="narratorInstallDir" placeholder="留空则安装到 %LOCALAPPDATA%\FMS-Live\GPT-SoVITS" />
+              <div class="row mt">
+                <select id="ttsVersion" class="grow">
+                  <option value="v5">v5 通用版 · 10.9 GB</option>
+                  <option value="v5-50">v5 50 系显卡版 · 10.6 GB</option>
+                  <option value="v2pro">v2Pro · 8.2 GB</option>
+                </select>
+                <button class="btn primary" id="ttsInstall">下载并安装</button>
+              </div>
+              <div class="progress mt hidden" id="ttsProgressWrap"><div class="progress-bar" id="ttsProgressBar"></div></div>
+              <div class="hint mt" id="ttsStatus">检查安装状态…</div>
+              <div class="row mt">
+                <button class="btn grow" id="ttsStart">启动语音服务</button>
+                <button class="btn grow" id="ttsStop">停止</button>
+              </div>
+              <div class="row mt">
+                <button class="btn grow" id="ttsOpen">打开目录</button>
+                <button class="btn grow hidden" id="ttsCancel">取消下载</button>
+              </div>
+              <div class="hint mt">整合包较大（约 8–11 GB），下载加解压峰值需磁盘剩余空间 ≥ 35 GB；安装完成后还需在 GPT-SoVITS 里准备 1–5 秒参考音频并填入上方「参考音频路径」。</div>
+            </div>
+
+            <div class="hint mt" id="narratorHint">语音走 GPT-SoVITS 的 /tts 接口，需先在本机启动 api_v2.py；声音从本机扬声器播出，OBS 抓桌面音频即可进直播。</div>
+            <div class="hint bad hidden" id="narratorError"></div>
+            <div class="sub-block">
+              <div class="sub-title">最近解说</div>
+              <div id="narratorLog" class="narrator-list scroll-y" style="max-height:170px"></div>
+            </div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="douyin">
+            <div class="card-head"><h2>抖音直播间</h2></div>
+            <label>直播间链接 / 短号</label>
+            <input id="roomId" placeholder="直播间链接或短号，如 62709550908" />
+            <div class="row mt">
+              <button class="btn primary grow" id="startDouyin">连接</button>
+              <button class="btn" id="stopDouyin">断开</button>
+            </div>
+            <div class="dy-status">状态：<b id="douyinStatus">未连接</b></div>
+            <div class="hint mt">真实弹幕只在「设置礼物」里配置过的礼物才会触发动作</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="likeReward">
+            <div class="card-head"><h2>点赞奖励</h2></div>
+            <div class="row">
+              <div class="grow">
+                <label>每累计点赞数</label>
+                <input id="likeThreshold" type="number" min="1" max="100000" value="100" />
+              </div>
+              <div class="grow">
+                <label>冷却（秒）</label>
+                <input id="likeCooldown" type="number" min="0" max="3600" value="60" />
+              </div>
+            </div>
+            <button class="btn primary full mt" id="saveLikeReward">保存</button>
+            <div class="hint mt">每个观众每累计 N 赞，给自己所在势力 +1 军队；冷却内不重复触发，填 0 表示不限制。</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="shell">
+            <div class="card-head"><h2>桌面与启动</h2></div>
+            <label style="display:flex;align-items:center;gap:8px">
+              <input id="autostartEnabled" type="checkbox" style="width:auto" /> 开机自动启动互动台
+            </label>
+            <label class="mt" style="display:flex;align-items:center;gap:8px">
+              <input id="autoStartGame" type="checkbox" style="width:auto" /> 启动互动台时自动启动游戏（调试端口）
+            </label>
+            <button class="btn primary full mt" id="saveShell">保存</button>
+            <div class="hint mt">开机自启写入当前用户注册表；自动启动游戏仅在互动台自己启动服务时生效。</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="narratorBubble" class="narrator-bubble hidden" data-tone="calm">
+  <div class="nb-head">
+    <span class="nb-avatar">说</span>
+    <span class="nb-title">AI 解说</span>
+    <span class="nb-time" id="nbTime"></span>
+  </div>
+  <div class="nb-text" id="nbText"></div>
+</div>
+
+<script>
+// Tauri 命令桥
+async function tauriInvoke(cmd, args = {}) {
+  return await window.__TAURI__.core.invoke(cmd, args);
+}
+
+// 无边框窗口拖拽：在可拖拽区域（.topbar, .brand, #changes）按住左键拖动
+document.addEventListener('mousedown', (event) => {
+  if (event.button !== 0) return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  // 交互元素不触发拖拽
+  if (target.closest('button, a, input, select, textarea, .no-drag, .top-actions, .win-controls, .nav-item')) return;
+  // 仅在这些区域允许拖拽
+  if (!target.closest('.brand, .topbar, #changes')) return;
+  event.preventDefault();
+  tauriInvoke('win_start_drag');
+}, true);
+
+const GIFTS = {
+  'mock.gift.reinforce': '援军礼物',
+  'mock.gift.corruptionDown': '净化礼物',
+  'mock.gift.ceasefire': '休战礼物',
+};
+
+const TAB_META = {
+  data: ['数据总览', '观众、势力与本次直播变动'],
+  test: ['互动测试', '不用开直播也能模拟弹幕、礼物与动作'],
+  settings: ['设置', '礼物映射与抖音直播间连接'],
+};
+
+let giftActions = {};
+let giftActionDetails = {};
+let gameRunning = false;
+let liveStartedAt = null;
+let likeRewardLoaded = false;
+let lastConnected = false;
+let mapsSignature = '';
+let mapsLoaded = false;
+
+function setLikeHint(threshold) {
+  const el = document.getElementById('likeHintCount');
+  if (el) el.textContent = String(threshold);
+}
+
+function renderLikeReward(cfg) {
+  if (!cfg || likeRewardLoaded) return;
+  likeRewardLoaded = true;
+  document.getElementById('likeThreshold').value = String(cfg.threshold ?? 100);
+  document.getElementById('likeCooldown').value = String(cfg.cooldownSeconds ?? 60);
+  setLikeHint(cfg.threshold ?? 100);
+}
+
+function fmtClock(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = String(Math.floor(total / 3600)).padStart(2, '0');
+  const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+  const s = String(total % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+function tickLive() {
+  document.getElementById('liveTime').textContent = liveStartedAt ? fmtClock(Date.now() - liveStartedAt) : '00:00:00';
+}
+setInterval(tickLive, 1000);
+
+/* ---------- 导航 ---------- */
+function switchTab(name) {
+  document.querySelectorAll('.nav-item').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.panel-view').forEach((view) => {
+    view.classList.toggle('hidden', view.dataset.panel !== name);
+  });
+  const meta = TAB_META[name] || TAB_META.data;
+  document.getElementById('pageTitle').textContent = meta[0];
+  document.getElementById('pageSub').textContent = meta[1];
+  if (name === 'test') loadMaps();
+}
+document.querySelectorAll('.nav-item').forEach((tab) => {
+  tab.onclick = () => switchTab(tab.dataset.tab);
+});
+
+/* ---------- 卡片标签页 ---------- */
+document.querySelectorAll('[data-card-tabs]').forEach((bar) => {
+  bar.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-card-tab]');
+    if (!btn) return;
+    const scope = bar.closest('.panel-view');
+    if (!scope) return;
+    const key = btn.dataset.cardTab;
+    bar.querySelectorAll('[data-card-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+    scope.querySelectorAll('[data-card-panel]').forEach((card) => {
+      card.classList.toggle('hidden', card.dataset.cardPanel !== key);
+    });
+  });
+});
+
+async function loadState() {
+  try {
+    const state = await tauriInvoke('api_state');
+    renderConn(state);
+    renderVersion(state);
+    renderStats(state);
+    renderNations(state.nations || []);
+    renderMembers(state.memberships || []);
+    renderGiftOptions(state.giftRules || {});
+    renderLikeReward(state.likeReward);
+    renderNarrator(state.narrator);
+    renderTts(state.tts);
+    if (!window.__logRendered && state.events?.length) {
+      renderLog(state.events);
+      window.__logRendered = true;
+    }
+    if (state.connected && !lastConnected) loadMaps(true);
+    lastConnected = !!state.connected;
+  } catch {
+    renderConn({ connected: false });
+    lastConnected = false;
+  }
+}
+
+function renderConn(state) {
+  document.getElementById('dot').classList.toggle('on', !!state.connected);
+  document.getElementById('connText').textContent = state.connected ? '游戏已连接' : '游戏未连接';
+  const dy = state.douyin;
+  document.getElementById('douyinStatus').textContent = dy?.running ? '已连接直播间' : '未连接';
+  const total = state.likes?.total;
+  document.getElementById('likeTotal').textContent = typeof total === 'number' ? `累计 ${total}` : '';
+
+  if (state.live) {
+    if (state.live.startedAt) liveStartedAt = state.live.startedAt;
+    document.getElementById('liveGifts').textContent = String(state.live.giftCount ?? 0);
+    tickLive();
+  }
+
+  const offline = document.getElementById('offline');
+  offline.classList.toggle('hidden', !!state.connected);
+  if (!state.connected) {
+    const running = state.gameRunning;
+    gameRunning = !!running;
+    document.getElementById('offlineReason').textContent = running
+      ? '游戏正在运行但没有调试端口，点「重启游戏」会先关闭游戏（请先存档）。'
+      : '游戏未启动，点「启动游戏」会自动带调试端口启动。';
+    document.getElementById('launchGame').textContent = running ? '重试连接' : '启动游戏';
+  }
+}
+
+function renderVersion(state) {
+  if (!state.version) return;
+  document.getElementById('appVersion').textContent = `v${state.version}`;
+}
+
+function renderStats(state) {
+  document.getElementById('statViewers').textContent = String((state.memberships || []).length);
+  document.getElementById('statNations').textContent = String((state.viewerStats || []).length);
+  document.getElementById('statLikes').textContent = String(state.likes?.total ?? 0);
+  const pending = state.queue?.pending || 0;
+  const q = document.getElementById('statQueue');
+  q.textContent = String(pending);
+  q.closest('.stat')?.classList.toggle('accent-bad', pending > 5);
+}
+
+function renderNations(list) {
+  const countEl = document.getElementById('nationCount');
+  if (countEl) countEl.textContent = list.length ? `${list.length} 个` : '';
+  const box = document.getElementById('nations');
+  if (!box) return;
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">暂无势力（确认游戏已加载世界）</div>';
+    return;
+  }
+  box.innerHTML = '';
+  for (const n of list) {
+    const el = document.createElement('div');
+    el.className = 'chip';
+    el.textContent = n.name || ('势力 ' + n.id);
+    const cnt = document.createElement('span');
+    cnt.className = 'n';
+    cnt.textContent = n.provinceCount != null ? `${n.provinceCount}省` : '';
+    el.appendChild(cnt);
+    el.onclick = () => {
+      document.getElementById('commentText').value = '加入 ' + (n.name || n.id);
+      switchTab('test');
+      document.getElementById('commentText').focus();
+    };
+    box.appendChild(el);
+  }
+}
+
+function renderMembers(list) {
+  document.getElementById('memberCount').textContent = list.length ? `${list.length} 人` : '';
+  const body = document.getElementById('members');
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="3" class="empty">暂无</td></tr>';
+    return;
+  }
+  body.innerHTML = '';
+  for (const m of list) {
+    const tr = document.createElement('tr');
+    const initial = (m.displayName || '?').trim().charAt(0) || '?';
+    tr.innerHTML = `<td>${escapeHtml(m.viewerId)}</td><td><span class="avatar">${escapeHtml(initial)}</span>${escapeHtml(m.displayName)}</td><td>${escapeHtml(m.nationName)}</td>`;
+    body.appendChild(tr);
+  }
+}
+
+function renderGiftOptions(rules) {
+  const select = document.getElementById('giftSelect');
+  const entries = Object.entries(rules || {});
+  const signature = entries.map(([key, action]) => `${key}=${giftActions[action] || action}`).join(',');
+  if (select.dataset.signature === signature) return;
+  const current = select.value;
+  select.innerHTML = '';
+  for (const [key, action] of entries) {
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.textContent = `${GIFTS[key] || key} · ${giftActions[action] || action}`;
+    select.appendChild(opt);
+  }
+  if (current && entries.some(([key]) => key === current)) select.value = current;
+  select.dataset.signature = signature;
+}
+
+function renderLog(list) {
+  const log = document.getElementById('log');
+  log.innerHTML = '';
+  for (const e of list) log.appendChild(buildItem(e));
+  log.scrollTop = log.scrollHeight;
+}
+
+function buildItem(e) {
+  const el = document.createElement('div');
+  const tone = e.ok === false ? 'bad'
+    : e.kind === 'change' ? 'change'
+    : e.kind === 'system' ? 'sys'
+    : 'ok';
+  el.className = 'item ' + tone;
+  const time = new Date(e.time).toLocaleTimeString('zh-CN', { hour12: false });
+  el.innerHTML = `<span class="t">${time}</span><span class="k">${escapeHtml(e.kind || '')}</span><span class="m">${escapeHtml(e.message || e.text || '')}</span>`;
+  return el;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ---------- AI 解说 ---------- */
+let narratorCfgLoaded = false;
+let narratorSignature = '';
+let narratorBubbleTimer = null;
+
+function narratorClock(ms) {
+  return new Date(ms || Date.now()).toLocaleTimeString('zh-CN', { hour12: false });
+}
+
+function showNarratorBubble(item) {
+  const box = document.getElementById('narratorBubble');
+  if (!box || !item) return;
+  document.getElementById('nbText').textContent = item.text || '';
+  document.getElementById('nbTime').textContent = narratorClock(item.time);
+  box.dataset.tone = item.tone || 'calm';
+  box.classList.remove('hidden');
+  if (narratorBubbleTimer) clearTimeout(narratorBubbleTimer);
+  const hold = Math.min(24000, Math.max(6000, (item.text || '').length * 240));
+  narratorBubbleTimer = setTimeout(() => box.classList.add('hidden'), hold);
+}
+
+function renderNarratorLog(items) {
+  const box = document.getElementById('narratorLog');
+  if (!box) return;
+  if (!items.length) {
+    box.innerHTML = '<div class="empty">暂无解说</div>';
+    return;
+  }
+  box.innerHTML = '';
+  for (const item of [...items].reverse()) {
+    const label = item.kind === 'macro' ? '局势' : item.kind === 'test' ? '试听' : '快讯';
+    const tone = item.kind === 'macro' ? 'macro' : (item.tone || '');
+    const row = document.createElement('div');
+    row.className = `narrator-row ${tone}`;
+    row.innerHTML = `<span class="t">${narratorClock(item.time)}</span><span class="k">${label}</span><span class="m">${escapeHtml(item.text || '')}</span>`;
+    box.appendChild(row);
+  }
+}
+
+function renderNarrator(narrator) {
+  if (!narrator) return;
+  const items = narrator.items || [];
+  const signature = items.map((item) => item.id).join(',');
+  if (signature !== narratorSignature) {
+    narratorSignature = signature;
+    renderNarratorLog(items);
+    if (items.length) showNarratorBubble(items[items.length - 1]);
+  }
+  const stateEl = document.getElementById('narratorState');
+  const enabled = document.getElementById('narratorEnabled')?.checked;
+  if (stateEl) stateEl.textContent = narrator.speaking ? '播报中…' : (enabled ? '运行中' : '已关闭');
+  const errorEl = document.getElementById('narratorError');
+  if (errorEl) {
+    errorEl.textContent = narrator.error || '';
+    errorEl.classList.toggle('hidden', !narrator.error);
+  }
+}
+
+function applyNarratorConfig(cfg) {
+  if (!cfg) return;
+  document.getElementById('narratorEnabled').checked = !!cfg.enabled;
+  document.getElementById('narratorVoice').checked = cfg.voice !== false;
+  document.getElementById('narratorVolume').value = String(cfg.volume ?? 0.8);
+  document.getElementById('narratorGap').value = String(cfg.eventGap ?? 8);
+  document.getElementById('narratorMacro').value = String(cfg.macroInterval ?? 180);
+  document.getElementById('narratorSpeed').value = String(cfg.speed ?? 1);
+  document.getElementById('narratorUrl').value = cfg.ttsUrl || '';
+  document.getElementById('narratorRef').value = cfg.refAudio || '';
+  document.getElementById('narratorPrompt').value = cfg.promptText || '';
+  document.getElementById('narratorPromptLang').value = cfg.promptLang || 'zh';
+  document.getElementById('narratorTextLang').value = cfg.textLang || 'zh';
+  if (!ttsDirLoaded) {
+    document.getElementById('narratorInstallDir').value = cfg.installDir || '';
+    ttsDirLoaded = true;
+  }
+}
+
+async function loadNarratorConfig() {
+  if (narratorCfgLoaded) return;
+  try {
+    const data = await tauriInvoke('api_narrator');
+    narratorCfgLoaded = true;
+    applyNarratorConfig(data.config);
+    renderNarrator({ items: data.items || [], speaking: data.speaking, error: data.error });
+  } catch {}
+}
+
+async function saveNarrator() {
+  const data = await tauriInvoke('api_narrator_set', {
+    enabled: document.getElementById('narratorEnabled').checked,
+    voice: document.getElementById('narratorVoice').checked,
+    volume: Number(document.getElementById('narratorVolume').value),
+    macroInterval: Number(document.getElementById('narratorMacro').value),
+    eventGap: Number(document.getElementById('narratorGap').value),
+    ttsUrl: document.getElementById('narratorUrl').value.trim(),
+    refAudio: document.getElementById('narratorRef').value.trim(),
+    promptText: document.getElementById('narratorPrompt').value,
+    promptLang: document.getElementById('narratorPromptLang').value.trim(),
+    textLang: document.getElementById('narratorTextLang').value.trim(),
+    speed: Number(document.getElementById('narratorSpeed').value),
+    installDir: document.getElementById('narratorInstallDir').value.trim(),
+  });
+  if (!data.ok) {
+    alert(data.error || '保存失败');
+    return;
+  }
+  applyNarratorConfig(data.config);
+  loadState();
+}
+
+async function testNarrator() {
+  const btn = document.getElementById('testNarrator');
+  const hint = document.getElementById('narratorHint');
+  btn.disabled = true;
+  hint.textContent = '正在合成并播放（需要 GPT-SoVITS 服务已启动）…';
+  try {
+    const data = await tauriInvoke('api_narrator_test', { text: '' });
+    hint.textContent = data.ok
+      ? `已试听：${data.item?.text || ''}`
+      : `试听失败：${data.error || '未知错误'}`;
+  } catch (e) {
+    hint.textContent = `试听失败：${e.message}`;
+  }
+  btn.disabled = false;
+  loadState();
+}
+
+/* ---------- GPT-SoVITS 下载安装 ---------- */
+let ttsDirLoaded = false;
+let lastTtsPhase = '';
+let ttsLast = null;
+
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(2)} GB`;
+  if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)} MB`;
+  if (v >= 1024) return `${(v / 1024).toFixed(0)} KB`;
+  return `${v} B`;
+}
+
+function renderTts(tts) {
+  if (!tts) return;
+  ttsLast = tts;
+  const st = tts.status || {};
+  const phase = st.phase || 'idle';
+  const busy = !!tts.busy;
+  const showBar = busy && phase === 'downloading';
+  const wrap = document.getElementById('ttsProgressWrap');
+  const bar = document.getElementById('ttsProgressBar');
+  wrap.classList.toggle('hidden', !showBar);
+  if (showBar) {
+    const pct = Math.max(0, Math.min(100, Number(st.percent) || 0));
+    bar.style.width = `${pct.toFixed(1)}%`;
+  }
+
+  let text;
+  if (phase === 'failed') {
+    text = `安装失败：${st.error || '未知错误'}`;
+  } else if (phase === 'cancelled') {
+    text = '已取消安装';
+  } else if (phase === 'downloading') {
+    text = `${st.message || '下载中'} ${fmtBytes(st.received)} / ${fmtBytes(st.total)}（${(Number(st.percent) || 0).toFixed(1)}%）`;
+  } else if (busy) {
+    text = st.message || '安装中…';
+  } else if (tts.installed) {
+    text = `已安装：${tts.root}${tts.serviceRunning ? ' · 语音服务运行中' : ' · 语音服务未启动'}`;
+  } else {
+    text = `未安装 · 安装目录：${tts.dir}`;
+  }
+  const statusEl = document.getElementById('ttsStatus');
+  statusEl.textContent = text;
+  statusEl.className = `hint mt${phase === 'failed' ? ' bad' : ''}`;
+
+  const installBtn = document.getElementById('ttsInstall');
+  installBtn.disabled = busy;
+  installBtn.textContent = busy ? '安装中…' : (tts.installed ? '重新安装' : '下载并安装');
+  document.getElementById('ttsCancel').classList.toggle('hidden', !busy);
+  document.getElementById('ttsStart').disabled = busy || !tts.installed || !!tts.serviceRunning;
+  document.getElementById('ttsStop').disabled = !tts.serviceRunning;
+  document.getElementById('ttsVersion').disabled = busy;
+  document.getElementById('narratorInstallDir').disabled = busy;
+
+  if (phase === 'done' && lastTtsPhase !== 'done') {
+    // 后端写入了安装目录与接口地址，重新读配置
+    narratorCfgLoaded = false;
+    loadNarratorConfig();
+  }
+  lastTtsPhase = phase;
+}
+
+async function installTts() {
+  const version = document.getElementById('ttsVersion').value;
+  const dir = document.getElementById('narratorInstallDir').value.trim();
+  await tauriInvoke('api_narrator_set', { installDir: dir });
+  const data = await tauriInvoke('api_tts_install', { version });
+  if (!data.ok) alert(data.error || '无法开始安装');
+  loadState();
+}
+
+async function ttsAction(command, label) {
+  const data = await tauriInvoke(command);
+  if (!data.ok) alert(`${label}失败：${data.error || '未知错误'}`);
+  loadState();
+}
+
+async function sendComment() {
+  const body = {
+    viewerId: document.getElementById('commentUser').value.trim(),
+    displayName: document.getElementById('commentName').value.trim() || '观众',
+    text: document.getElementById('commentText').value.trim(),
+  };
+  if (!body.text) return;
+  await tauriInvoke('api_comment', body);
+}
+
+async function sendGift() {
+  const body = {
+    viewerId: document.getElementById('giftUser').value.trim(),
+    displayName: document.getElementById('giftName').value.trim() || '观众',
+    giftId: document.getElementById('giftSelect').value,
+    eventId: 'ui-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+  };
+  await tauriInvoke('api_gift', body);
+}
+
+async function loadGifts() {
+  let data;
+  try {
+    data = await tauriInvoke('api_gifts');
+  } catch {
+    return;
+  }
+  giftActions = data.actions || {};
+  giftActionDetails = data.actionDetails || {};
+
+  const select = document.getElementById('newGiftAction');
+  if (!select.options.length) {
+    for (const [key, label] of Object.entries(giftActions)) {
+      const opt = document.createElement('option');
+      opt.value = key;
+      opt.textContent = label;
+      select.appendChild(opt);
+    }
+    select.onchange = updateGiftActionHint;
+  }
+  updateGiftActionHint();
+
+  const body = document.getElementById('giftRuleRows');
+  const entries = Object.entries(data.rules || {});
+  if (!entries.length) {
+    body.innerHTML = '<tr><td colspan="3" class="empty">暂无配置</td></tr>';
+  } else {
+    body.innerHTML = '';
+    for (const [giftId, action] of entries) {
+      const tr = document.createElement('tr');
+      const name = document.createElement('td');
+      name.innerHTML = `<span class="gift-id">${escapeHtml(giftId)}</span>`;
+      const act = document.createElement('td');
+      act.textContent = giftActions[action] || action;
+      act.title = giftActionDetails[action] || '';
+      const ops = document.createElement('td');
+      ops.style.textAlign = 'right';
+      const del = document.createElement('button');
+      del.className = 'btn tiny';
+      del.textContent = '删除';
+      del.onclick = () => removeGiftRule(giftId);
+      ops.appendChild(del);
+      tr.append(name, act, ops);
+      body.appendChild(tr);
+    }
+  }
+
+  const seenBox = document.getElementById('seenGifts');
+  const seen = data.seen || [];
+  if (!seen.length) {
+    seenBox.textContent = '同 ID 会覆盖原映射';
+  } else {
+    seenBox.innerHTML = '直播中出现但未配置：';
+    for (const g of seen.slice(0, 8)) {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.style.marginLeft = '5px';
+      chip.textContent = g.giftName ? `${g.giftName}（${g.giftId}）×${g.count}` : `${g.giftId} ×${g.count}`;
+      chip.onclick = () => { document.getElementById('newGiftId').value = g.giftId; };
+      seenBox.appendChild(chip);
+    }
+  }
+
+  renderGiftOptions(data.rules || {});
+  renderTestActions(data.actions || {});
+}
+
+function updateGiftActionHint() {
+  const select = document.getElementById('newGiftAction');
+  const hint = document.getElementById('giftActionHint');
+  if (!select || !hint) return;
+  hint.textContent = giftActionDetails[select.value] || '选择动作后显示详细说明';
+}
+
+function renderTestActions(actions) {
+  const box = document.getElementById('testActions');
+  if (!box) return;
+  const signature = Object.keys(actions).join(',');
+  if (!signature || box.dataset.signature === signature) return;
+  box.dataset.signature = signature;
+  box.innerHTML = '';
+  for (const [action, label] of Object.entries(actions)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip';
+    btn.textContent = label;
+    btn.title = giftActionDetails[action] || '';
+    btn.onclick = () => triggerTestAction(action, label);
+    box.appendChild(btn);
+  }
+}
+
+async function triggerTestAction(action, label) {
+  const hint = document.getElementById('testActionResult');
+  hint.className = 'hint mt';
+  hint.textContent = `正在执行：${label}…`;
+  try {
+    const data = await tauriInvoke('api_action_test', {
+      displayName: document.getElementById('giftName').value.trim() || '测试观众',
+      viewerId: document.getElementById('giftUser').value.trim(),
+      action,
+    });
+    hint.textContent = data.ok
+      ? `已执行：${label}${data.targetName ? ` → ${data.targetName}` : ''}`
+      : `失败：${data.error || '未知错误'}`;
+    hint.className = `hint mt ${data.ok ? 'ok' : 'bad'}`;
+  } catch (e) {
+    hint.textContent = `失败：${e.message}`;
+    hint.className = 'hint mt bad';
+  }
+  loadState();
+}
+
+/* ---------- 地图 ---------- */
+function setMapHint(text, kind) {
+  const el = document.getElementById('mapResult');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = `hint mt ${kind || ''}`;
+}
+
+async function loadMaps(force) {
+  let data;
+  try {
+    data = await tauriInvoke('api_maps');
+  } catch (e) {
+    setMapHint(`刷新失败：${e.message}`, 'bad');
+    return;
+  }
+  if (!data.ok) {
+    setMapHint(data.error || '获取存档失败', 'bad');
+    return;
+  }
+  const maps = data.maps || [];
+  const sig = maps.map((m) => `${m.name}|${m.byteLength}`).join(',');
+  if (!force && mapsLoaded && sig === mapsSignature) {
+    setMapHint(`共 ${maps.length} 个存档`, '');
+    return;
+  }
+  mapsSignature = sig;
+  mapsLoaded = true;
+  const sel = document.getElementById('mapSelect');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  if (!maps.length) {
+    const o = document.createElement('option');
+    o.textContent = '暂无存档';
+    o.value = '';
+    sel.appendChild(o);
+    setMapHint('游戏本机存档为空', 'bad');
+    return;
+  }
+  for (const m of maps) {
+    const o = document.createElement('option');
+    o.value = m.name;
+    const d = m.gameDate ? ` · ${m.gameDate}` : '';
+    o.textContent = `${m.name}${d}`;
+    sel.appendChild(o);
+  }
+  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  setMapHint(`共 ${maps.length} 个存档`, '');
+}
+
+async function loadMap() {
+  const sel = document.getElementById('mapSelect');
+  const name = sel.value;
+  if (!name) { setMapHint('请先选择存档', 'bad'); return; }
+  if (!confirm(`将加载地图「${name}」。\n当前未保存进度会丢失，观众归属会被清空。是否继续？`)) return;
+  setMapHint(`正在加载「${name}」…（可能需要几十秒）`, '');
+  try {
+    const data = await tauriInvoke('api_map_load', { name });
+    if (data.ok) {
+      setMapHint(`已加载：${data.name || name}`, 'ok');
+    } else {
+      setMapHint(`失败：${data.error || '未知错误'}`, 'bad');
+    }
+  } catch (e) {
+    setMapHint(`失败：${e.message}`, 'bad');
+  }
+  loadState();
+}
+
+async function addGiftRule() {
+  const giftId = document.getElementById('newGiftId').value.trim();
+  const action = document.getElementById('newGiftAction').value;
+  if (!giftId) return;
+  const data = await tauriInvoke('api_gifts_set', { giftId, action });
+  if (!data.ok) {
+    alert(data.error || '保存失败');
+    return;
+  }
+  document.getElementById('newGiftId').value = '';
+  await loadGifts();
+  loadState();
+}
+
+async function removeGiftRule(giftId) {
+  await tauriInvoke('api_gifts_remove', { giftId });
+  await loadGifts();
+  loadState();
+}
+
+async function loadChanges() {
+  let data;
+  try {
+    data = await tauriInvoke('api_changes');
+  } catch {
+    return;
+  }
+  const list = (data.changes || []).slice(-40).reverse();
+  const body = document.getElementById('changeRows');
+  document.getElementById('changeCount').textContent = list.length ? `本次 ${list.length} 条` : '';
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="4" class="empty">暂无</td></tr>';
+    return;
+  }
+  body.innerHTML = '';
+  for (const c of list) {
+    const tr = document.createElement('tr');
+    const time = new Date(c.time).toLocaleTimeString('zh-CN', { hour12: false });
+    tr.innerHTML = `<td>${time}</td><td>${escapeHtml(c.viewer)}</td><td>${escapeHtml(c.nationName)}</td><td>${escapeHtml(c.change)}</td>`;
+    body.appendChild(tr);
+  }
+}
+
+async function launchGame(restart) {
+  const data = await tauriInvoke('api_game_launch', { restart });
+  if (!data.ok) {
+    if (data.needRestart) {
+      const ok = confirm('游戏正在运行但没有调试端口。\n需要先关闭游戏（未保存的进度会丢失），是否继续？');
+      if (ok) return launchGame(true);
+      return;
+    }
+    alert(data.error || '启动失败');
+  }
+  loadState();
+}
+
+document.getElementById('sendComment').onclick = sendComment;
+document.getElementById('sendGift').onclick = sendGift;
+document.getElementById('mapRefresh').onclick = () => loadMaps(true);
+document.getElementById('mapLoad').onclick = loadMap;
+document.getElementById('sendLike').onclick = async () => {
+  const body = {
+    viewerId: document.getElementById('likeUser').value.trim() || 'mock-user',
+    displayName: document.getElementById('commentName').value.trim() || '观众',
+    count: Number(document.getElementById('likeCount').value) || 1,
+  };
+  await tauriInvoke('api_like', body);
+};
+document.getElementById('commentText').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendComment(); });
+document.getElementById('addGiftRule').onclick = addGiftRule;
+document.getElementById('newGiftId').addEventListener('keydown', (e) => { if (e.key === 'Enter') addGiftRule(); });
+document.getElementById('reconnect').onclick = async () => {
+  await tauriInvoke('api_reconnect');
+  loadState();
+};
+document.getElementById('launchGame').onclick = async () => {
+  if (gameRunning) {
+    await tauriInvoke('api_reconnect');
+    loadState();
+    return;
+  }
+  await launchGame(false);
+};
+document.getElementById('restartGame').onclick = () => {
+  const ok = confirm('将关闭当前游戏并以调试模式重新启动。\n未保存的进度会丢失，是否继续？');
+  if (ok) launchGame(true);
+};
+document.getElementById('startDouyin').onclick = async () => {
+  const roomId = document.getElementById('roomId').value.trim();
+  if (!roomId) return;
+  const data = await tauriInvoke('api_douyin_start', { roomId });
+  if (!data.ok) alert(data.error || '连接失败');
+  loadState();
+};
+document.getElementById('stopDouyin').onclick = async () => {
+  await tauriInvoke('api_douyin_stop');
+  loadState();
+};
+document.getElementById('saveLikeReward').onclick = async () => {
+  const threshold = Number(document.getElementById('likeThreshold').value);
+  const cooldownSeconds = Number(document.getElementById('likeCooldown').value);
+  const data = await tauriInvoke('api_like_reward', { threshold, cooldownSeconds });
+  if (!data.ok) {
+    alert(data.error || '保存失败');
+    return;
+  }
+  setLikeHint(data.likeReward?.threshold ?? threshold);
+  loadState();
+};
+
+async function loadShell() {
+  try {
+    const data = await tauriInvoke('api_shell');
+    document.getElementById('autostartEnabled').checked = !!data.autostart;
+    document.getElementById('autoStartGame').checked = !!data.autoStartGame;
+  } catch {}
+}
+
+document.getElementById('saveShell').onclick = async () => {
+  const data = await tauriInvoke('api_shell_set', {
+    autostart: document.getElementById('autostartEnabled').checked,
+    autoStartGame: document.getElementById('autoStartGame').checked,
+  });
+  if (!data.ok) {
+    alert(data.error || '保存失败');
+    return;
+  }
+  loadState();
+};
+
+document.getElementById('saveNarrator').onclick = saveNarrator;
+document.getElementById('testNarrator').onclick = testNarrator;
+document.getElementById('ttsInstall').onclick = installTts;
+document.getElementById('ttsStart').onclick = () => ttsAction('api_tts_start', '启动语音服务');
+document.getElementById('ttsStop').onclick = () => ttsAction('api_tts_stop', '停止语音服务');
+document.getElementById('ttsCancel').onclick = () => ttsAction('api_tts_cancel', '取消下载');
+document.getElementById('ttsOpen').onclick = () => ttsAction('api_tts_open_dir', '打开目录');
+
+document.getElementById('winMin').onclick = () => tauriInvoke('win_minimize');
+document.getElementById('winMax').onclick = () => tauriInvoke('win_toggle_maximize');
+document.getElementById('winClose').onclick = () => tauriInvoke('win_close');
+
+let stateTimer = null;
+function refreshStateSoon() {
+  if (stateTimer) return;
+  stateTimer = setTimeout(() => { stateTimer = null; loadState(); }, 300);
+}
+
+window.__TAURI__.event.listen('fms-event', (event) => {
+  const item = event.payload;
+  if (!item || !item.id) return;
+  if (!window.__logRendered) { window.__logRendered = true; }
+  const log = document.getElementById('log');
+  log.appendChild(buildItem(item));
+  while (log.children.length > 300) log.removeChild(log.firstChild);
+  log.scrollTop = log.scrollHeight;
+  refreshStateSoon();
+  if (item.kind === 'system') loadGifts();
+  if (item.kind === 'change') loadChanges();
+}).catch((err) => {
+  console.error('FMS: 事件监听注册失败', err);
+});
+
+window.__TAURI__.event.listen('fms-narrate', (event) => {
+  const item = event.payload;
+  if (!item) return;
+  showNarratorBubble(item);
+  refreshStateSoon();
+}).catch((err) => {
+  console.error('FMS: 解说监听注册失败', err);
+});
+
+window.__TAURI__.event.listen('fms-tts', (event) => {
+  if (event.payload) renderTts({ ...(ttsLast || {}), status: event.payload });
+  refreshStateSoon();
+}).catch((err) => {
+  console.error('FMS: 安装进度监听注册失败', err);
+});
+
+loadState();
+loadGifts();
+loadChanges();
+loadShell();
+loadMaps();
+loadNarratorConfig();
+setInterval(loadState, 3000);
+setInterval(loadGifts, 10000);
+</script>
+</body>
+</html>
