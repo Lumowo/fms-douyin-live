@@ -951,7 +951,7 @@
               <input id="narratorEnabled" type="checkbox" style="width:auto" /> 开启解说（定时播报局势与重要事件）
             </label>
             <label class="mt" style="display:flex;align-items:center;gap:8px">
-              <input id="narratorVoice" type="checkbox" style="width:auto" /> 语音播报（GPT-SoVITS）
+              <input id="narratorVoice" type="checkbox" style="width:auto" /> 语音播报（把解说念出来）
             </label>
             <div class="row mt">
               <div class="grow">
@@ -973,28 +973,55 @@
                 <input id="narratorSpeed" type="number" min="0.5" max="2" step="0.05" value="1" />
               </div>
             </div>
-            <label class="mt">GPT-SoVITS 接口</label>
-            <input id="narratorUrl" placeholder="http://127.0.0.1:9880/tts" />
-            <label class="mt">参考音频路径（服务端本地路径）</label>
-            <input id="narratorRef" placeholder="D:\GPT-SoVITS\ref\voice.wav" />
-            <label class="mt">参考音频文本</label>
-            <input id="narratorPrompt" placeholder="参考音频对应的台词" />
-            <div class="row mt">
-              <div class="grow">
-                <label>参考语言</label>
-                <input id="narratorPromptLang" value="zh" />
-              </div>
-              <div class="grow">
-                <label>合成语言</label>
-                <input id="narratorTextLang" value="zh" />
-              </div>
+
+            <label class="mt">语音引擎</label>
+            <select id="narratorBackend">
+              <option value="edge">Edge 神经语音 · 音质好，联网即用，无需下载</option>
+              <option value="sovits">GPT-SoVITS · 本地克隆你自己的声音</option>
+              <option value="system">系统语音 · 完全离线，机械音</option>
+            </select>
+
+            <div class="sub-block" id="edgeBlock">
+              <div class="sub-title">Edge 音色</div>
+              <select id="narratorEdgeVoice">
+                <option value="zh-CN-YunxiNeural">云希 · 男 · 阳光青年</option>
+                <option value="zh-CN-YunjianNeural">云健 · 男 · 浑厚，适合解说战况</option>
+                <option value="zh-CN-YunyangNeural">云扬 · 男 · 新闻播报腔</option>
+                <option value="zh-CN-YunxiaNeural">云夏 · 男 · 少年</option>
+                <option value="zh-CN-XiaoxiaoNeural">晓晓 · 女 · 通用自然</option>
+                <option value="zh-CN-XiaoyiNeural">晓伊 · 女 · 活泼</option>
+                <option value="zh-CN-liaoning-XiaobeiNeural">晓北 · 女 · 东北话</option>
+                <option value="zh-CN-shaanxi-XiaoniNeural">晓妮 · 女 · 陕西话</option>
+                <option value="zh-HK-HiuMaanNeural">曉曼 · 女 · 粤语</option>
+                <option value="zh-TW-HsiaoChenNeural">曉臻 · 女 · 台湾腔</option>
+              </select>
+              <div class="hint mt">合成一次约 0.5–1.5 秒，会先把整句备好再出声，不会一句一顿卡顿。</div>
             </div>
-            <div class="row mt">
-              <button class="btn primary grow" id="saveNarrator">保存</button>
-              <button class="btn" id="testNarrator">试听</button>
-            </div>
-            <div class="sub-block">
-              <div class="sub-title">GPT-SoVITS 语音引擎</div>
+
+            <div class="sub-block" id="sovitsBlock" style="display:none">
+              <div class="sub-title">GPT-SoVITS 接口</div>
+              <label>接口地址</label>
+              <input id="narratorUrl" placeholder="http://127.0.0.1:9880/tts" />
+              <label class="mt">参考音频路径（服务端本地路径）</label>
+              <input id="narratorRef" placeholder="D:\GPT-SoVITS\ref\voice.wav" />
+              <label class="mt">参考音频文本</label>
+              <input id="narratorPrompt" placeholder="参考音频对应的台词" />
+              <div class="row mt">
+                <div class="grow">
+                  <label>参考语言</label>
+                  <input id="narratorPromptLang" value="zh" />
+                </div>
+                <div class="grow">
+                  <label>合成语言</label>
+                  <input id="narratorTextLang" value="zh" />
+                </div>
+              </div>
+              <div class="row mt">
+                <button class="btn grow" id="ttsProbe">连接测试</button>
+              </div>
+              <div class="hint mt" id="ttsProbeHint">先在本机启动 GPT-SoVITS 的 api_v2.py（默认 9880 端口），再点连接测试。</div>
+
+              <div class="sub-title mt">语音引擎文件</div>
               <label>安装目录</label>
               <input id="narratorInstallDir" placeholder="留空则安装到 %LOCALAPPDATA%\FMS-Live\GPT-SoVITS" />
               <div class="row mt">
@@ -1015,10 +1042,19 @@
                 <button class="btn grow" id="ttsOpen">打开目录</button>
                 <button class="btn grow hidden" id="ttsCancel">取消下载</button>
               </div>
-              <div class="hint mt">整合包较大（约 8–11 GB），下载加解压峰值需磁盘剩余空间 ≥ 35 GB；安装完成后还需在 GPT-SoVITS 里准备 1–5 秒参考音频并填入上方「参考音频路径」。</div>
+              <div class="hint mt">整合包约 8–11 GB，下载加解压峰值需剩余空间 ≥ 35 GB；装完还要准备 1–5 秒参考音频填到上面。显卡只有 4 GB 显存时合成会慢，建议只在正式直播前试好。</div>
             </div>
 
-            <div class="hint mt" id="narratorHint">语音走 GPT-SoVITS 的 /tts 接口，需先在本机启动 api_v2.py；声音从本机扬声器播出，OBS 抓桌面音频即可进直播。</div>
+            <label class="mt" style="display:flex;align-items:center;gap:8px">
+              <input id="narratorFallback" type="checkbox" style="width:auto" /> 引擎失败时自动降级到系统语音（不断播）
+            </label>
+
+            <div class="row mt">
+              <button class="btn primary grow" id="saveNarrator">保存</button>
+              <button class="btn" id="testNarrator">试听</button>
+            </div>
+
+            <div class="hint mt" id="narratorHint">声音从本机扬声器播出，OBS 抓桌面音频即可进直播。</div>
             <div class="hint bad hidden" id="narratorError"></div>
             <div class="sub-block">
               <div class="sub-title">最近解说</div>
@@ -1382,6 +1418,12 @@ function renderNarrator(narrator) {
   }
 }
 
+function syncBackendBlocks() {
+  const backend = document.getElementById('narratorBackend').value;
+  document.getElementById('edgeBlock').style.display = backend === 'edge' ? '' : 'none';
+  document.getElementById('sovitsBlock').style.display = backend === 'sovits' ? '' : 'none';
+}
+
 function applyNarratorConfig(cfg) {
   if (!cfg) return;
   document.getElementById('narratorEnabled').checked = !!cfg.enabled;
@@ -1390,6 +1432,9 @@ function applyNarratorConfig(cfg) {
   document.getElementById('narratorGap').value = String(cfg.eventGap ?? 8);
   document.getElementById('narratorMacro').value = String(cfg.macroInterval ?? 180);
   document.getElementById('narratorSpeed').value = String(cfg.speed ?? 1);
+  document.getElementById('narratorBackend').value = cfg.ttsBackend || 'edge';
+  document.getElementById('narratorEdgeVoice').value = cfg.edgeVoice || 'zh-CN-YunxiNeural';
+  document.getElementById('narratorFallback').checked = cfg.ttsFallback !== false;
   document.getElementById('narratorUrl').value = cfg.ttsUrl || '';
   document.getElementById('narratorRef').value = cfg.refAudio || '';
   document.getElementById('narratorPrompt').value = cfg.promptText || '';
@@ -1399,6 +1444,7 @@ function applyNarratorConfig(cfg) {
     document.getElementById('narratorInstallDir').value = cfg.installDir || '';
     ttsDirLoaded = true;
   }
+  syncBackendBlocks();
 }
 
 async function loadNarratorConfig() {
@@ -1418,6 +1464,9 @@ async function saveNarrator() {
     volume: Number(document.getElementById('narratorVolume').value),
     macroInterval: Number(document.getElementById('narratorMacro').value),
     eventGap: Number(document.getElementById('narratorGap').value),
+    ttsBackend: document.getElementById('narratorBackend').value,
+    edgeVoice: document.getElementById('narratorEdgeVoice').value,
+    ttsFallback: document.getElementById('narratorFallback').checked,
     ttsUrl: document.getElementById('narratorUrl').value.trim(),
     refAudio: document.getElementById('narratorRef').value.trim(),
     promptText: document.getElementById('narratorPrompt').value,
@@ -1437,18 +1486,38 @@ async function saveNarrator() {
 async function testNarrator() {
   const btn = document.getElementById('testNarrator');
   const hint = document.getElementById('narratorHint');
+  const backend = document.getElementById('narratorBackend').value;
+  const name = { edge: 'Edge 神经语音', sovits: 'GPT-SoVITS', system: '系统语音' }[backend] || backend;
   btn.disabled = true;
-  hint.textContent = '正在合成并播放（需要 GPT-SoVITS 服务已启动）…';
+  hint.textContent = `正在用${name}合成并播放…`;
   try {
     const data = await tauriInvoke('api_narrator_test', { text: '' });
     hint.textContent = data.ok
-      ? `已试听：${data.item?.text || ''}`
+      ? `已用${name}试听：${data.item?.text || ''}`
       : `试听失败：${data.error || '未知错误'}`;
   } catch (e) {
     hint.textContent = `试听失败：${e.message}`;
   }
   btn.disabled = false;
   loadState();
+}
+
+async function probeSovits() {
+  const btn = document.getElementById('ttsProbe');
+  const box = document.getElementById('ttsProbeHint');
+  btn.disabled = true;
+  box.textContent = '正在连接…';
+  try {
+    const data = await tauriInvoke('api_tts_probe', {
+      url: document.getElementById('narratorUrl').value.trim(),
+    });
+    box.textContent = data.ok
+      ? `已连上：${data.message || 'GPT-SoVITS 就绪'}`
+      : `连不上：${data.error || '请确认 api_v2.py 已启动'}`;
+  } catch (e) {
+    box.textContent = `连不上：${e.message}`;
+  }
+  btn.disabled = false;
 }
 
 /* ---------- GPT-SoVITS 下载安装 ---------- */
@@ -1863,6 +1932,8 @@ document.getElementById('saveShell').onclick = async () => {
 
 document.getElementById('saveNarrator').onclick = saveNarrator;
 document.getElementById('testNarrator').onclick = testNarrator;
+document.getElementById('narratorBackend').onchange = syncBackendBlocks;
+document.getElementById('ttsProbe').onclick = probeSovits;
 document.getElementById('ttsInstall').onclick = installTts;
 document.getElementById('ttsStart').onclick = () => ttsAction('api_tts_start', '启动语音服务');
 document.getElementById('ttsStop').onclick = () => ttsAction('api_tts_stop', '停止语音服务');

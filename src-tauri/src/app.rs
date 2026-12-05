@@ -502,6 +502,7 @@ fn run_inner(config_path: Option<PathBuf>) -> Result<(), String> {
             crate::cmd::api_tts_start,
             crate::cmd::api_tts_stop,
             crate::cmd::api_tts_open_dir,
+            crate::cmd::api_tts_probe,
             // v2 新通道
             crate::cmd::api_intent,
             crate::cmd::api_ready,

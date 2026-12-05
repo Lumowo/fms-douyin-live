@@ -449,12 +449,14 @@ async fn speak(state: &Arc<AppState>, cfg: &NarratorConfig, text: &str) -> Resul
 pub async fn preview(state: &Arc<AppState>, text: String) -> Result<NarrateItem, String> {
     let cfg = state.config_snapshot().narrator;
     let text = if text.trim().is_empty() {
+        // 试听主要用来听音色，没连游戏也该能听到声音
         if !state.connected.load(Ordering::SeqCst) {
-            return Err("未连接游戏，无法读取局势".to_string());
+            "北狄三十万铁骑南下，大梁北境三城同日告急。".to_string()
+        } else {
+            let expr = JS_MACRO.replace("__TOP__", &MACRO_TOP.to_string());
+            let snapshot = state.game.run(expr).await?;
+            build_macro_text(&snapshot).ok_or_else(|| "暂无局势数据".to_string())?
         }
-        let expr = JS_MACRO.replace("__TOP__", &MACRO_TOP.to_string());
-        let snapshot = state.game.run(expr).await?;
-        build_macro_text(&snapshot).ok_or_else(|| "暂无局势数据".to_string())?
     } else {
         ensure_sentence(&text)
     };
@@ -478,7 +480,8 @@ pub async fn preview(state: &Arc<AppState>, text: String) -> Result<NarrateItem,
         }
     }
     state.emit_custom("fms-narrate", &item);
-    let result = if cfg.voice { speak(state, &cfg, &item.text).await } else { Ok(()) };
+    // 试听就是要听声音，不受「语音播报」开关影响
+    let result = speak(state, &cfg, &item.text).await;
     {
         let mut rt = state.narrator.lock().unwrap();
         rt.speaking = false;

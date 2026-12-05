@@ -596,6 +596,9 @@ pub async fn api_narrator_set(
     volume: Option<f64>,
     macro_interval: Option<f64>,
     event_gap: Option<f64>,
+    tts_backend: Option<String>,
+    edge_voice: Option<String>,
+    tts_fallback: Option<bool>,
     tts_url: Option<String>,
     ref_audio: Option<String>,
     prompt_text: Option<String>,
@@ -630,6 +633,21 @@ pub async fn api_narrator_set(
             }
             if let Some(v) = speed {
                 n.speed = v;
+            }
+            if let Some(v) = tts_backend {
+                let key = v.trim().to_ascii_lowercase();
+                if matches!(key.as_str(), "edge" | "sovits" | "system") {
+                    n.tts_backend = key;
+                }
+            }
+            if let Some(v) = edge_voice {
+                let v = v.trim();
+                if !v.is_empty() {
+                    n.edge_voice = v.to_string();
+                }
+            }
+            if let Some(v) = tts_fallback {
+                n.tts_fallback = v;
             }
             if let Some(v) = tts_url {
                 let v = v.trim();
@@ -741,6 +759,18 @@ pub async fn api_tts_open_dir(state: State<'_, std::sync::Arc<AppState>>) -> Res
         Ok(()) => Ok(json!({ "ok": true })),
         Err(error) => Ok(json!({ "ok": false, "error": error })),
     }
+}
+
+#[tauri::command]
+pub async fn api_tts_probe(
+    state: State<'_, std::sync::Arc<AppState>>,
+    url: Option<String>,
+) -> Result<Value, String> {
+    let mut cfg = state.config_snapshot().narrator;
+    if let Some(u) = url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        cfg.tts_url = u;
+    }
+    Ok(crate::show::tts::probe_sovits(&cfg).await)
 }
 
 // ═══════════════════════════════════════════════════════════════

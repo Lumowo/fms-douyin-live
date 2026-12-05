@@ -145,7 +145,7 @@ pub struct DouyinConfig {
     pub cookie: String,
 }
 
-/// AI 解说配置：轮询游戏事件 → 生成解说词 → GPT-SoVITS 合成 → 本机扬声器播放。
+/// AI 解说配置：轮询游戏事件 → 生成解说词 → 合成语音 → 本机扬声器播放。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct NarratorConfig {
@@ -159,6 +159,12 @@ pub struct NarratorConfig {
     pub macro_interval: u64,
     /// 两条快讯之间的最小间隔（秒）
     pub event_gap: u64,
+    /// 语音后端：edge（默认，联网神经语音）/ sovits（可克隆音色）/ system（系统兜底）
+    pub tts_backend: String,
+    /// Edge 音色名，如 zh-CN-YunxiNeural
+    pub edge_voice: String,
+    /// Edge 失败时是否降级到系统语音
+    pub tts_fallback: bool,
     /// GPT-SoVITS 接口地址
     pub tts_url: String,
     /// 参考音频路径（GPT-SoVITS 服务端可见的本地路径）
@@ -183,6 +189,9 @@ impl Default for NarratorConfig {
             volume: 0.8,
             macro_interval: 180,
             event_gap: 8,
+            tts_backend: "edge".to_string(),
+            edge_voice: "zh-CN-YunxiNeural".to_string(),
+            tts_fallback: true,
             tts_url: "http://127.0.0.1:9880/tts".to_string(),
             ref_audio: String::new(),
             prompt_text: String::new(),
