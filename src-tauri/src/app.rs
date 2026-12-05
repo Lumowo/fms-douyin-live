@@ -506,6 +506,7 @@ fn run_inner(config_path: Option<PathBuf>) -> Result<(), String> {
             crate::cmd::api_intent,
             crate::cmd::api_ready,
             crate::cmd::api_board,
+            crate::cmd::api_nation_detail,
             crate::cmd::api_board_snapshot,
             crate::cmd::api_camera,
             crate::cmd::api_camera_release,

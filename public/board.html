@@ -104,6 +104,37 @@
     100% { background: transparent; }
   }
 
+  /* 展开的那一行：压暗一点，把抽屉挂在它下面 */
+  .nation.open { background: rgba(224, 184, 114, .15); }
+  .nation.open .name { color: #ffe3ad; }
+
+  /* 详情抽屉 */
+  .drawer {
+    flex: 0 0 auto;
+    margin: -1px 0 5px 17px; padding: 5px 8px 7px;
+    border-left: 1px solid rgba(224, 184, 114, .3);
+    font-size: 11.5px; cursor: default;
+    -webkit-app-region: no-drag;
+  }
+  .drawer .kv {
+    display: flex; justify-content: space-between; gap: 10px; padding: 1px 0;
+    letter-spacing: .02em;
+  }
+  .drawer .kv .k { color: rgba(255, 255, 255, .42); }
+  .drawer .kv .v { color: #f2e8d6; font-variant-numeric: tabular-nums; }
+  .drawer .wars { margin-top: 4px; color: #f4a89c; line-height: 1.45; }
+  .drawer .wars .t { color: rgba(244, 168, 156, .6); }
+  .drawer .note { margin-top: 3px; color: rgba(255, 255, 255, .3); font-size: 10.5px; }
+  .drawer .acts { display: flex; gap: 6px; margin-top: 6px; }
+  .drawer .acts button {
+    flex: 1 1 auto; padding: 3px 0; font-family: inherit; font-size: 11px;
+    letter-spacing: .06em; color: #f0cd8b; cursor: pointer;
+    background: rgba(224, 184, 114, .1);
+    border: 1px solid rgba(224, 184, 114, .34); border-radius: 5px;
+    transition: background .12s, color .12s;
+  }
+  .drawer .acts button:hover { background: rgba(224, 184, 114, .26); color: #fff5e0; }
+
   #empty {
     flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
     font-size: 12.5px; letter-spacing: .12em; color: rgba(255, 255, 255, .3);
@@ -146,7 +177,7 @@
 
   <div class="foot">
     <span>按省份数排序</span>
-    <span>点国家 → 镜头跟过去</span>
+    <span>点国家 → 详情 + 镜头</span>
   </div>
 
   <div class="resize-corner" data-resize="southEast" title="拖动调整大小">◢</div>
@@ -176,9 +207,20 @@ const MOCK = [
   { id: 4, name: '南越', provinceCount: 15, color: '#4aa06a' },
   { id: 5, name: '东夷', provinceCount: 9, color: '#8e6cc4' },
 ];
-function mock(cmd) {
+function mock(cmd, args = {}) {
   if (cmd === 'api_board') {
     return { ok: true, cards: MOCK.map((n, i) => ({ ...n, leader: i === 0 })) };
+  }
+  if (cmd === 'api_nation_detail') {
+    const n = MOCK.find((m) => m.id === args.nationId) || MOCK[0];
+    return {
+      ok: true,
+      id: n.id,
+      name: n.name,
+      alive: true,
+      detail: { population: 1284000, gold: 32400, army: 18600, stability: 62, morale: 71 },
+      wars: n.id === 1 ? [{ defenderId: 2, months: 7 }] : [],
+    };
   }
   if (cmd === 'api_board_snapshot') return { cards: [], clock: { year: 128, month: 4 } };
   if (cmd === 'api_state') return { connected: true };
@@ -199,15 +241,148 @@ function colorOf(c) {
   return '#8a8a8a';
 }
 
+// ── 详情抽屉：同一时刻只开一个 ──
+let openId = null;
+let lastCards = [];
+const detailCache = new Map(); // id -> { at, data }
+
+const FIELD_LABELS = {
+  population: '人口', pop: '人口', gold: '国库', treasury: '国库', money: '国库',
+  army: '军力', military: '军力', troops: '军力', manpower: '兵源',
+  stability: '稳定', corruption: '腐化', tech: '科技', morale: '士气',
+  income: '收入', expense: '支出', provinces: '省份', capitalname: '首都',
+};
+
+function labelOf(key) {
+  return FIELD_LABELS[String(key).toLowerCase()] || null;
+}
+
+function fmt(v) {
+  if (typeof v === 'number') return Number.isInteger(v) ? v.toLocaleString('zh-CN') : v.toFixed(1);
+  return String(v);
+}
+
+// 游戏字段有时包一层 { value } / { amount } / { current }
+function unwrap(v) {
+  if (v && typeof v === 'object') {
+    if ('value' in v) return v.value;
+    if ('amount' in v) return v.amount;
+    if ('current' in v) return v.current;
+    return null;
+  }
+  return v;
+}
+
+function kvRows(detail) {
+  const rows = [];
+  if (!detail || typeof detail !== 'object') return rows;
+  const used = new Set();
+  for (const [key, raw] of Object.entries(detail)) {
+    const val = unwrap(raw);
+    if (val == null || typeof val === 'object') continue;
+    const label = labelOf(key);
+    if (!label) continue;
+    used.add(key);
+    if (!rows.some((r) => r[0] === label)) rows.push([label, fmt(val)]);
+    if (rows.length >= 5) break;
+  }
+  // 认不出来的数字字段补几位，方便发现游戏新版字段
+  if (rows.length < 5) {
+    for (const [key, raw] of Object.entries(detail)) {
+      if (used.has(key)) continue;
+      const val = unwrap(raw);
+      if (typeof val !== 'number') continue;
+      rows.push([key, fmt(val)]);
+      if (rows.length >= 5) break;
+    }
+  }
+  return rows;
+}
+
+function warLines(wars, selfId) {
+  if (!Array.isArray(wars) || !wars.length) return [];
+  return wars.slice(0, 4).map((w) => {
+    if (!w || typeof w !== 'object') return '战事进行中';
+    const pick = (...keys) => keys.map((k) => w[k]).find((x) => x != null);
+    const named = pick('opponentName', 'targetName', 'enemyName');
+    if (named) return `交战 · ${named}`;
+    const ids = [];
+    for (const k of ['attackerId', 'defenderId', 'aId', 'bId', 'attacker', 'defender', 'targetId', 'sourceId', 'nationA', 'nationB']) {
+      if (typeof w[k] === 'number') ids.push(w[k]);
+    }
+    const opp = ids.find((id) => id !== selfId);
+    if (opp != null) return `交战 · #${opp}`;
+    return '交战 · 对手不明';
+  });
+}
+
+function buildDrawer(id) {
+  const box = document.createElement('div');
+  box.className = 'drawer';
+  const cached = detailCache.get(id);
+  if (!cached) {
+    box.innerHTML = '<div class="note">读取中…</div>';
+    return box;
+  }
+  const data = cached.data || {};
+  const parts = [];
+  if (!cached.ok) parts.push('<div class="note">读不到详情（游戏未连接或字段变了）</div>');
+  if (data.alive === false) parts.push('<div class="wars">已亡国 · 地图上旗已换</div>');
+  for (const [k, v] of kvRows(data.detail)) {
+    parts.push(`<div class="kv"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`);
+  }
+  const wars = warLines(data.wars, id);
+  if (wars.length) {
+    parts.push(`<div class="wars"><span class="t">战事 ${wars.length}</span><br>${wars.map(esc).join('<br>')}</div>`);
+  } else if (cached.ok) {
+    parts.push('<div class="note">暂无战事</div>');
+  }
+  if (parts.length === 0) parts.push('<div class="note">游戏没给这个势力的细项</div>');
+  parts.push('<div class="acts"><button data-act="focus">镜头过去</button><button data-act="shut">收起</button></div>');
+  box.innerHTML = parts.join('');
+
+  box.querySelectorAll('button').forEach((btn) => {
+    btn.onclick = (event) => {
+      event.stopPropagation();
+      if (btn.dataset.act === 'focus') invoke('api_camera', { kind: 'nation', id }).catch(() => {});
+      else {
+        openId = null;
+        render(lastCards, false);
+      }
+    };
+  });
+  return box;
+}
+
+async function loadDetail(id) {
+  try {
+    const data = await invoke('api_nation_detail', { nationId: id });
+    detailCache.set(id, { at: Date.now(), ok: !!(data && data.ok), data: (data && data.ok) ? data : null });
+  } catch {
+    detailCache.set(id, { at: Date.now(), ok: false, data: null });
+  }
+  if (openId === id) render(lastCards, false);
+}
+
+function toggleNation(id) {
+  openId = openId === id ? null : id;
+  if (openId != null) {
+    invoke('api_camera', { kind: 'nation', id }).catch(() => {});
+    loadDetail(id);
+  }
+  render(lastCards, false);
+}
+
 let lastCounts = new Map();
 let rendering = false;
 
-function render(cards) {
+function render(cards, animate = true) {
   if (!Array.isArray(cards) || !cards.length) {
     emptyBox.classList.remove('hidden');
     return;
   }
   emptyBox.classList.add('hidden');
+  lastCards = cards;
 
   const max = Math.max(...cards.map((c) => Number(c.provinceCount) || 0), 1);
   const shown = cards.slice(0, MAX_ROWS);
@@ -223,9 +398,10 @@ function render(cards) {
     row.className = 'nation';
     // 省份数变了就闪一下
     const before = lastCounts.get(id);
-    if (lastCounts.size && before != null && count !== before) {
+    if (animate && lastCounts.size && before != null && count !== before) {
       row.classList.add(count > before ? 'up' : 'down');
     }
+    if (id === openId) row.classList.add('open');
 
     const color = colorOf(n.color);
     row.innerHTML =
@@ -234,8 +410,10 @@ function render(cards) {
       `<span class="name">${n.leader ? '<span class="crown">♛</span>' : ''}${esc(n.name || '无名')}</span>` +
       `<span class="count">${count}</span>`;
     row.title = `${n.fullName || n.name || ''}｜${count} 个省份`;
-    row.onclick = () => invoke('api_camera', { kind: 'nation', id }).catch(() => {});
+    row.onclick = () => toggleNation(id);
     list.appendChild(row);
+
+    if (id === openId) list.appendChild(buildDrawer(id));
   }
 
   lastCounts = nextCounts;
@@ -253,6 +431,12 @@ async function refresh() {
     warn.classList.toggle('on', !!(state && state.connected === false));
     if (board && board.ok) render(board.cards);
     else if (board && board.error) warn.classList.add('on');
+
+    // 抽屉开着就顺手刷一下它的明细，8 秒一次就够
+    if (openId != null) {
+      const cached = detailCache.get(openId);
+      if (!cached || Date.now() - cached.at > 8000) loadDetail(openId);
+    }
   } catch {
     warn.classList.add('on');
   } finally {
@@ -276,7 +460,7 @@ document.addEventListener('mousedown', (event) => {
   if (event.button !== 0 || !hasTauri) return;
   const target = event.target;
   if (!(target instanceof Element)) return;
-  if (target.closest('button, .nation, .resize-corner')) return;
+  if (target.closest('button, .nation, .drawer, .resize-corner')) return;
   if (!target.closest('.head') && !target.closest('.sub')) return;
   event.preventDefault();
   invoke('win_start_drag');

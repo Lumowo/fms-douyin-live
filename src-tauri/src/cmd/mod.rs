@@ -796,6 +796,28 @@ pub async fn api_board(
     }
 }
 
+/// 单个势力的详情：原始字段 + 正在打的仗 + 是否还活着。
+/// 字段名跟着游戏版本变，所以原样透传，由前端挑认识的显示。
+#[tauri::command]
+pub async fn api_nation_detail(
+    state: State<'_, std::sync::Arc<AppState>>,
+    nation_id: u64,
+) -> Result<Value, String> {
+    let st = state.inner().clone();
+    let detail = crate::world::query::nation_detail(&st.game.bridge, nation_id).await;
+    let wars = st.game.wars_for(nation_id).await;
+    let alive = st.game.is_nation_alive(nation_id, false).await;
+    let name = st.game.nation_label(nation_id).await;
+    Ok(json!({
+        "ok": true,
+        "id": nation_id,
+        "name": name,
+        "alive": alive,
+        "detail": detail,
+        "wars": wars,
+    }))
+}
+
 /// 盘面 + 时钟 + 就绪状态，主播面板一次拿全。
 #[tauri::command]
 pub async fn api_board_snapshot(state: State<'_, std::sync::Arc<AppState>>) -> Result<Value, String> {
