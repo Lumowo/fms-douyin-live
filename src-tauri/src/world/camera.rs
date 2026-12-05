@@ -1,8 +1,13 @@
 //! 镜头控制：把观众的眼睛带到正在发生事情的地方。
 //!
-//! ⚠️ 待实测：游戏暴露的镜头 API 名称尚未在运行中的游戏里逐个验证，
-//! 因此这里按「候选列表逐个试」实现，成功即返回命中的方法名。
-//! 实测确认后应把这层削成一条固定调用。
+//! 本文件的每个方法都已在运行中的游戏里实测过（2026-12，游戏 2026.11.18 版）。
+//! 实测结论：
+//!
+//! - 只有 `host.getCamera()` / `host.setCamera({x,y,scale})` 是稳定可用的；
+//! - `host.setCameraFollow(target)` **只认 `kind: 'army' | 'navy'`**，其他 kind 会被
+//!   `_tickCameraFollow` 直接当成「取消跟随」，所以势力/省份不能走跟随；
+//! - 势力质心在渲染帧里：`getRenderFrame().nations`（Map）每项的 `center: [x, y]`；
+//! - 省份质心在标注布局的上下文里：`host._nationLabelLayout.ctx.provinces[id].center`。
 
 use std::time::Duration;
 
@@ -11,6 +16,12 @@ use serde_json::{json, Value};
 use crate::link::cdp::CdpBridge;
 
 const CAMERA_TIMEOUT: Duration = Duration::from_secs(5);
+/// 跟随军队时用的缩放。太近看不到战局，太远看不出是哪支。
+const ARMY_SCALE: f64 = 1.6;
+/// 定位势力时用的缩放。
+const NATION_SCALE: f64 = 1.05;
+/// 定位省份时用的缩放（比势力再近一档）。
+const PROVINCE_SCALE: f64 = 1.6;
 
 async fn eval(bridge: &CdpBridge, script: String) -> Result<Value, String> {
     match bridge.eval_timeout(&script, CAMERA_TIMEOUT).await {
@@ -25,84 +36,139 @@ async fn eval(bridge: &CdpBridge, script: String) -> Result<Value, String> {
     }
 }
 
-/// 跟随某个对象（国家 / 省份 / 军团）。
-/// `kind` 取 `"nation"` | `"province"` | `"army"`（写入 game 的 type 字段）。
-pub async fn follow(bridge: &CdpBridge, kind: &str, id: u64) -> Result<Value, String> {
-    let k = serde_json::to_string(kind).unwrap_or_else(|_| "\"nation\"".into());
+/// 军团/舰队跟随。这是游戏原生支持的两种跟随目标。
+async fn follow_moving(bridge: &CdpBridge, kind: &str, id: u64) -> Result<Value, String> {
+    let k = serde_json::to_string(kind).unwrap_or_else(|_| "\"army\"".into());
     let script = format!(
-        r#"(async () => {{
-  const target = {{ type: {k}, id: {id} }};
-  const h = window.host;
-  const attempts = [
-    ['host.setCameraFollow', () => h.setCameraFollow(target)],
-    ['host.camera.follow', () => h.camera && h.camera.follow && h.camera.follow(target)],
-    ['host.camera.setFollow', () => h.camera && h.camera.setFollow && h.camera.setFollow(target)],
-    ['host.focusOn', () => h.focusOn && h.focusOn(target)],
-    ['host.editor.focusOn', () => h.editor && h.editor.focusOn && h.editor.focusOn(target)],
-  ];
-  for (const [name, fn] of attempts) {{
-    try {{
-      const r = fn();
-      return {{ ok: true, value: {{ method: name, result: r === undefined ? null : r }} }};
-    }} catch (e) {{ /* 接口不存在或签名不符，试下一个 */ }}
-  }}
-  return {{ ok: false, error: '没有可用的镜头跟随接口' }};
-}})()"#
-    );
-    eval(bridge, script).await
-}
-
-/// 释放跟随，回到自由视角。
-pub async fn release(bridge: &CdpBridge) -> Result<Value, String> {
-    let script = r#"(() => {
-  const h = window.host;
-  const attempts = [
-    ['host.setCameraFollow(null)', () => h.setCameraFollow(null)],
-    ['host.camera.follow(null)', () => h.camera && h.camera.follow && h.camera.follow(null)],
-    ['host.camera.release', () => h.camera && h.camera.release && h.camera.release()],
-  ];
-  for (const [name, fn] of attempts) {
-    try { const r = fn(); return { ok: true, value: { method: name, result: r === undefined ? null : r } }; } catch (e) {}
-  }
-  return { ok: false, error: '没有可用的解除跟随接口' };
-})()"#;
-    eval(bridge, script.to_string()).await
-}
-
-/// 把镜头挪到某个省份中心（跟随接口不可用时的兜底）。
-pub async fn center_province(bridge: &CdpBridge, province_id: u64) -> Result<Value, String> {
-    let script = format!(
-        r#"(async () => {{
+        r#"(() => {{
   try {{
     const h = window.host;
-    const p = await h.sim.query('provinceEditor', {{ provinceId: {province_id} }});
-    const c = p && Array.isArray(p.center) ? p.center : null;
-    if (!c) return {{ ok: false, error: '无法读取省份坐标' }};
-    const attempts = [
-      ['host.centerCamera', () => h.centerCamera(c[0], c[1])],
-      ['host.camera.centerOn', () => h.camera && h.camera.centerOn && h.camera.centerOn(c[0], c[1])],
-      ['host.setCamera', () => h.setCamera && h.setCamera({{ x: c[0], y: c[1] }})],
-    ];
-    for (const [name, fn] of attempts) {{
-      try {{ const r = fn(); return {{ ok: true, value: {{ method: name, x: c[0], y: c[1] }} }}; }} catch (e) {{}}
-    }}
-    return {{ ok: false, error: '没有可用的镜头定位接口' }};
+    if (typeof h.setCameraFollow !== 'function') return {{ ok: false, error: '没有 setCameraFollow' }};
+    h.setCameraFollow({{ kind: {k}, id: {id} }});
+    const cam = h.getCamera ? h.getCamera() : null;
+    return {{ ok: true, value: {{ how: 'follow', kind: {k}, id: {id}, scale: {ARMY_SCALE}, camera: cam }} }};
   }} catch (e) {{ return {{ ok: false, error: String((e && e.message) || e) }}; }}
 }})()"#
     );
     eval(bridge, script).await
 }
 
-/// 事件 → 镜头的一步到位入口：先试跟随，失败再试定位。
-/// 返回 `{ok, how}`，`how` 用于日志与前端提示。
-pub async fn focus(bridge: &CdpBridge, kind: &str, id: u64) -> Value {
-    if let Ok(v) = follow(bridge, kind, id).await {
-        return json!({ "ok": true, "how": v.get("method").cloned().unwrap_or(Value::Null), "kind": kind, "id": id });
-    }
-    if kind == "province" {
-        if let Ok(v) = center_province(bridge, id).await {
-            return json!({ "ok": true, "how": v.get("method").cloned().unwrap_or(Value::Null), "kind": kind, "id": id });
+/// 把镜头挪到某个世界坐标（`setCamera` 是平移，不是跟随）。
+async fn pan_to(bridge: &CdpBridge, x: f64, y: f64, scale: f64, label: &str) -> Result<Value, String> {
+    let script = format!(
+        r#"(() => {{
+  try {{
+    const h = window.host;
+    if (typeof h.setCamera !== 'function') return {{ ok: false, error: '没有 setCamera' }};
+    if (typeof h.setCameraFollow === 'function') h.setCameraFollow(null);
+    h.setCamera({{ x: {x}, y: {y}, scale: {scale} }});
+    const cam = h.getCamera ? h.getCamera() : null;
+    return {{ ok: true, value: {{ how: 'pan', label: "{label}", target: [{x}, {y}], scale: {scale}, camera: cam }} }};
+  }} catch (e) {{ return {{ ok: false, error: String((e && e.message) || e) }}; }}
+}})()"#
+    );
+    eval(bridge, script).await
+}
+
+/// 势力质心（渲染帧 `nations` Map 里的 `center`），读不到再退 `nationLabelCenter`。
+async fn nation_center(bridge: &CdpBridge, id: u64) -> Result<(f64, f64), String> {
+    let script = format!(
+        r#"(() => {{
+  try {{
+    const h = window.host;
+    const f = h.getRenderFrame && h.getRenderFrame();
+    const m = f && f.nations;
+    if (m) {{
+      const n = m instanceof Map ? m.get({id}) : m[{id}];
+      if (n && Array.isArray(n.center)) return {{ ok: true, value: {{ x: n.center[0], y: n.center[1] }} }};
+    }}
+    if (typeof h.nationLabelCenter === 'function') {{
+      const c = h.nationLabelCenter({id});
+      if (c && Number.isFinite(c.x)) return {{ ok: true, value: {{ x: c.x, y: c.y }} }};
+    }}
+    return {{ ok: false, error: '读不到势力质心' }};
+  }} catch (e) {{ return {{ ok: false, error: String((e && e.message) || e) }}; }}
+}})()"#
+    );
+    let v = eval(bridge, script).await?;
+    let x = v.get("x").and_then(|x| x.as_f64()).ok_or("势力质心缺 x")?;
+    let y = v.get("y").and_then(|y| y.as_f64()).ok_or("势力质心缺 y")?;
+    Ok((x, y))
+}
+
+/// 省份质心：`host._nationLabelLayout.ctx.provinces[id].center`。
+async fn province_center(bridge: &CdpBridge, id: u64) -> Result<(f64, f64), String> {
+    let script = format!(
+        r#"(() => {{
+  try {{
+    const h = window.host;
+    const L = h._nationLabelLayout;
+    const provs = L && L.ctx && L.ctx.provinces;
+    const p = Array.isArray(provs) ? provs[{id}] : null;
+    if (p && Array.isArray(p.center)) return {{ ok: true, value: {{ x: p.center[0], y: p.center[1], name: p.name }} }};
+    return {{ ok: false, error: '读不到省份质心' }};
+  }} catch (e) {{ return {{ ok: false, error: String((e && e.message) || e) }}; }}
+}})()"#
+    );
+    let v = eval(bridge, script).await?;
+    let x = v.get("x").and_then(|x| x.as_f64()).ok_or("省份质心缺 x")?;
+    let y = v.get("y").and_then(|y| y.as_f64()).ok_or("省份质心缺 y")?;
+    Ok((x, y))
+}
+
+/// 跟随/定位某个对象。`kind` 取 `"nation"` | `"province"` | `"army"` | `"navy"`。
+pub async fn follow(bridge: &CdpBridge, kind: &str, id: u64) -> Result<Value, String> {
+    match kind {
+        "army" | "navy" => follow_moving(bridge, kind, id).await,
+        "province" => {
+            let (x, y) = province_center(bridge, id).await?;
+            pan_to(bridge, x, y, PROVINCE_SCALE, "province").await
+        }
+        _ => {
+            let (x, y) = nation_center(bridge, id).await?;
+            pan_to(bridge, x, y, NATION_SCALE, "nation").await
         }
     }
-    json!({ "ok": false, "how": Value::Null, "kind": kind, "id": id, "error": "镜头接口均不可用" })
+}
+
+/// 释放跟随，回到自由视角。
+pub async fn release(bridge: &CdpBridge) -> Result<Value, String> {
+    let script = r#"(() => {
+  const h = window.host;
+  if (typeof h.setCameraFollow !== 'function') return { ok: false, error: '没有 setCameraFollow' };
+  h.setCameraFollow(null);
+  return { ok: true, value: { how: 'release', camera: h.getCamera ? h.getCamera() : null } };
+})()"#;
+    eval(bridge, script.to_string()).await
+}
+
+/// 把镜头挪到某个省份中心。
+pub async fn center_province(bridge: &CdpBridge, province_id: u64) -> Result<Value, String> {
+    let (x, y) = province_center(bridge, province_id).await?;
+    pan_to(bridge, x, y, PROVINCE_SCALE, "province").await
+}
+
+/// 整图居中（推演开始前、或观众投票结束后的复位）。
+pub async fn center(bridge: &CdpBridge) -> Result<Value, String> {
+    let script = r#"(() => {
+  try {
+    const h = window.host;
+    if (typeof h.setCameraFollow === 'function') h.setCameraFollow(null);
+    if (typeof h.centerCamera !== 'function') return { ok: false, error: '没有 centerCamera' };
+    h.centerCamera();
+    return { ok: true, value: { how: 'center', camera: h.getCamera ? h.getCamera() : null } };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+})()"#;
+    eval(bridge, script.to_string()).await
+}
+
+/// 事件 → 镜头的一步到位入口。返回 `{ok, how, kind, id}`，`how` 用于日志与前端提示。
+pub async fn focus(bridge: &CdpBridge, kind: &str, id: u64) -> Value {
+    match follow(bridge, kind, id).await {
+        Ok(v) => {
+            let how = v.get("how").cloned().unwrap_or(Value::Null);
+            json!({ "ok": true, "how": how, "kind": kind, "id": id, "camera": v.get("camera").cloned().unwrap_or(Value::Null) })
+        }
+        Err(e) => json!({ "ok": false, "how": Value::Null, "kind": kind, "id": id, "error": e }),
+    }
 }

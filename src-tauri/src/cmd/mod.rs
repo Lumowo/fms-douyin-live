@@ -972,7 +972,7 @@ pub async fn api_board_snapshot(state: State<'_, std::sync::Arc<AppState>>) -> R
     Ok(st.board.snapshot(&st.game.bridge).await)
 }
 
-/// 镜头跟随：`kind` = nation / province / army。
+/// 镜头跟随：`kind` = nation / province / army / navy；传 `world` 则整图居中。
 #[tauri::command]
 pub async fn api_camera(
     state: State<'_, std::sync::Arc<AppState>>,
@@ -980,7 +980,14 @@ pub async fn api_camera(
     id: u64,
 ) -> Result<Value, String> {
     let st = state.inner().clone();
-    Ok(crate::world::camera::focus(&st.game.bridge, opt(Some(kind)).as_str(), id).await)
+    let k = opt(Some(kind));
+    if k == "world" || k == "all" {
+        return Ok(match crate::world::camera::center(&st.game.bridge).await {
+            Ok(v) => json!({ "ok": true, "how": v.get("how").cloned().unwrap_or(Value::Null), "camera": v.get("camera").cloned().unwrap_or(Value::Null) }),
+            Err(err) => json!({ "ok": false, "error": err }),
+        });
+    }
+    Ok(crate::world::camera::focus(&st.game.bridge, k.as_str(), id).await)
 }
 
 /// 解除跟随，回到自由视角。

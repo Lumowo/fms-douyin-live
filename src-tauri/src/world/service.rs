@@ -36,31 +36,36 @@ pub struct ExecOpts {
 // 页面脚本：读状态
 // ═══════════════════════════════════════════════════════════════
 
+// 势力列表优先走 `getDisplayState()`（实测可用），但它的每项不带质心/颜色值，
+// 势力盘要镜头定位和国旗色，所以这里改读渲染帧（`nations` 是 Map，不是数组）。
 const JS_LIST_NATIONS: &str = r#"(() => {
   try {
-    const ds = window.host.getDisplayState();
-    const nations = (ds.nations || []).map((n) => ({
+    const f = window.host.getRenderFrame && window.host.getRenderFrame();
+    if (!f || !f.nations) return { ok: false, error: '渲染帧不可用' };
+    const m = f.nations;
+    const list = m instanceof Map ? [...m.values()] : Object.values(m);
+    const nations = list.map((n) => ({
       id: n.id, name: n.name, fullName: n.fullName || n.name,
-      capitalProvinceId: n.capitalProvinceId,
+      capitalProvinceId: n.capitalProvinceId == null ? null : n.capitalProvinceId,
       provinceCount: (n.provinceIds || []).length,
       active: n.active, isBlankState: n.isBlankState, isWasteland: n.isWasteland,
-    })).filter((n) => n.active && !n.isWasteland && !n.isBlankState && n.provinceCount > 0);
+    })).filter((n) => n.active !== false && !n.isWasteland && !n.isBlankState && n.provinceCount > 0);
     return { ok: true, value: nations };
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 })()"#;
 
-const JS_WARS: &str = r#"(async () => {
+// 交战对手：`inspector` 查询需要参数且不保证有 `wars`，
+// 改用渲染帧的 `isAtWar(a, b)` 现算，稳且不依赖版本。
+const JS_WARS: &str = r#"(() => {
   try {
-    const insp = await window.host.sim.query('inspector', {});
+    const f = window.host.getRenderFrame && window.host.getRenderFrame();
+    if (!f || typeof f.isAtWar !== 'function') return { ok: true, value: [] };
     const nationId = __NATION_ID__;
-    const wars = (insp.wars || []).filter((w) => {
-      if (w.isInternalWar) return false;
-      const atk = w.attackerIds || [], def = w.defenderIds || [];
-      return atk.includes(nationId) || def.includes(nationId);
-    }).map((w) => {
-      const atk = w.attackerIds || [], def = w.defenderIds || [];
-      return { warId: w.id, targetId: atk.includes(nationId) ? (def[0] ?? null) : (atk[0] ?? null) };
-    }).filter((w) => w.targetId != null);
+    const m = f.nations;
+    const list = m instanceof Map ? [...m.values()] : Object.values(m || {});
+    const wars = list
+      .filter((n) => n && n.id !== nationId && n.active !== false && f.isAtWar(nationId, n.id))
+      .map((n) => ({ warId: null, targetId: n.id, name: n.name, provinceCount: (n.provinceIds || []).length }));
     return { ok: true, value: wars };
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 })()"#;
