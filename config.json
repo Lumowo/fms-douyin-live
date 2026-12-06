@@ -11,7 +11,7 @@
     "mock.gift.ceasefire": "ceasefire"
   },
   "army": {
-    "count": 1,
+    "count": 1.0,
     "unitKey": ""
   },
   "douyin": {
@@ -21,7 +21,44 @@
   },
   "likeReward": {
     "threshold": 100,
-    "cooldownSeconds": 60
+    "cooldownSeconds": 60,
+    "ladder": [
+      {
+        "at": 100,
+        "army": 1.0
+      },
+      {
+        "at": 300,
+        "army": 2.0
+      },
+      {
+        "at": 600,
+        "army": 3.0
+      },
+      {
+        "at": 1000,
+        "army": 5.0
+      }
+    ]
   },
-  "autoStartGame": false
+  "autoStartGame": false,
+  "narrator": {
+    "enabled": true,
+    "voice": true,
+    "volume": 0.8,
+    "macroInterval": 180,
+    "eventGap": 8,
+    "narrateLevel": "important",
+    "ttsBackend": "edge",
+    "edgeVoice": "zh-CN-YunxiNeural",
+    "ttsFallback": true,
+    "ttsUrl": "http://127.0.0.1:9880/tts",
+    "refAudio": "",
+    "promptText": "",
+    "promptLang": "zh",
+    "textLang": "zh",
+    "speed": 1.0,
+    "installDir": ""
+  },
+  "focusOnAction": true
 }

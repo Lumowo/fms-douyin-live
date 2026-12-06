@@ -11,11 +11,25 @@
 //! - 势力质心在渲染帧里：`getRenderFrame().nations`（Map）每项的 `center: [x, y]`；
 //! - 省份质心在标注布局的上下文里：`host._nationLabelLayout.ctx.provinces[id].center`。
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use crate::link::cdp::CdpBridge;
+
+/// 每次自动切镜头领一张票，只有最新一张票才能把镜头拉回全景。
+static FOCUS_TICKET: AtomicU64 = AtomicU64::new(0);
+/// 自动切镜头后停留多久再回全景（毫秒）。太短看不清，太长会把直播卡在一个角落。
+pub const AUTO_RETURN_MS: u64 = 25_000;
+
+pub fn new_ticket() -> u64 {
+    FOCUS_TICKET.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+pub fn ticket_is_current(ticket: u64) -> bool {
+    FOCUS_TICKET.load(Ordering::SeqCst) == ticket
+}
 
 const CAMERA_TIMEOUT: Duration = Duration::from_secs(5);
 /// 跟随军队时用的缩放。太近看不到战局，太远看不出是哪支。

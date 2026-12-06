@@ -207,7 +207,7 @@ pub async fn api_gift(
             e
         }
     };
-    Ok(live::handle_gift(&state, &viewer, &name, &opt(gift_id), &opt(gift_name), &event).await)
+    Ok(live::handle_gift(&state, &viewer, &name, &opt(gift_id), &opt(gift_name), &event, 1).await)
 }
 
 #[tauri::command]
@@ -235,6 +235,7 @@ pub async fn api_action_test(
         gift_id: format!("test:{act}"),
         gift_name: String::new(),
         event_id: format!("test-{}-{}", crate::state::now_ms(), random_suffix()),
+        combo: 1,
     };
     let st = state.inner().clone();
     let runner = st.clone();

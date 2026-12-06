@@ -297,6 +297,8 @@ pub struct GiftPayload {
     pub gift_id: String,
     pub gift_name: String,
     pub event_id: String,
+    /// 抖音连击数（1 = 单发）。同一个 group 只执行一次动作，连击数只用于播报。
+    pub combo: u64,
 }
 
 pub async fn handle_gift(
@@ -306,6 +308,7 @@ pub async fn handle_gift(
     gift_id: &str,
     gift_name: &str,
     event_id: &str,
+    combo: u64,
 ) -> Value {
     let payload = GiftPayload {
         viewer_id: viewer_id.to_string(),
@@ -313,6 +316,7 @@ pub async fn handle_gift(
         gift_id: gift_id.to_string(),
         gift_name: gift_name.to_string(),
         event_id: event_id.to_string(),
+        combo: combo.max(1),
     };
     let st = state.clone();
     state
@@ -347,6 +351,119 @@ fn is_visible_action(action: &str) -> bool {
             | "civilWar"
             | "inciteRebellion"
     )
+}
+
+/// 观众动作的镜头联动：切过去看一眼，停留 `AUTO_RETURN_MS` 后自动回全景。
+///
+/// 票号机制：期间来了新动作，旧票作废，不会把新镜头提前拉回全景。
+fn focus_then_return(state: Arc<AppState>, kind: &'static str, id: u64) {
+    let ticket = crate::world::camera::new_ticket();
+    tokio::spawn(async move {
+        // 镜头接口不可用时会自己失败返回，不影响主流程
+        let _ = crate::world::camera::focus(&state.game.bridge, kind, id).await;
+        tokio::time::sleep(std::time::Duration::from_millis(
+            crate::world::camera::AUTO_RETURN_MS,
+        ))
+        .await;
+        if crate::world::camera::ticket_is_current(ticket) {
+            let _ = crate::world::camera::center(&state.game.bridge).await;
+        }
+    });
+}
+
+/// 观众动作的「直播口播稿」：事实交给事件流，这一句专门给解说员念。
+///
+/// 原则：一句一口气（25～40 字念得完）、有主谓、有画面、有结果。
+/// 没有可见结果的动作（已是最高档等）返回 None，不占话筒。
+fn show_line(
+    action: &str,
+    viewer: &str,
+    nation: &str,
+    result: &Value,
+    combo: u64,
+) -> Option<(String, &'static str)> {
+    let target = result
+        .get("targetName")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let empty = target.trim().is_empty();
+    let count = result.get("count").and_then(|v| v.as_u64()).unwrap_or(1);
+    let provinces = result.get("provinceCount").and_then(|v| v.as_u64()).unwrap_or(0);
+
+    let (line, tone) = match action {
+        "placeArmy" => (
+            format!("{viewer} 一挥手，{nation}的都城外旌旗蔽日，{count} 支新军入列"),
+            "rise",
+        ),
+        "lowerCorruption" => (
+            format!("{viewer} 的肃贪令传遍{nation}，贪官连夜出逃，国运回了一口气"),
+            "rise",
+        ),
+        "ceasefire" if !empty => (
+            format!("炮声停了。{viewer} 从中斡旋，{nation}与{target}在谈判桌上摁下了手印"),
+            "calm",
+        ),
+        "declareWar" if !empty => (
+            format!("{viewer} 把战书拍在桌上：{nation}，向{target}开战"),
+            "war",
+        ),
+        "alliance" if !empty => (
+            format!("{viewer} 牵线，{nation}与{target}歃血为盟"),
+            "rise",
+        ),
+        "vassalize" if !empty => (
+            format!("{target}跪了。{viewer} 一手把{nation}的旗，插上了{target}的城头"),
+            "war",
+        ),
+        "expand" => (
+            format!("{viewer} 一声令下，{nation}的疆界又往外挪了一省"),
+            "rise",
+        ),
+        "annex" if !empty => (
+            if provinces > 0 {
+                format!("地图少了一块。{viewer} 让{nation}吞了{target}，{provinces} 省易主")
+            } else {
+                format!("地图少了一块。{viewer} 让{nation}吞了{target}")
+            },
+            "fall",
+        ),
+        "tradeAgreement" if !empty => (
+            format!("{viewer} 打通商路，{nation}与{target}的驼队开始往来"),
+            "rise",
+        ),
+        "cancelTrade" if !empty => (
+            format!("{viewer} 掀了桌子，{nation}与{target}的商路就此断绝"),
+            "fall",
+        ),
+        "releaseVassal" if !empty => (
+            format!("{viewer} 放了手，{target}重获自由身"),
+            "calm",
+        ),
+        "exitAlliance" => (format!("{viewer} 拂袖而去，{nation}退出了同盟"), "fall"),
+        "dissolveAlliance" => (format!("{viewer} 一纸令下，{nation}的同盟散了"), "fall"),
+        "independence" => (
+            format!("{viewer} 让{nation}扯下宗主国的旗，宣布独立"),
+            "rise",
+        ),
+        "inciteRebellion" if !empty => (
+            format!("{viewer} 在{target}点了一把火，一省叛乱"),
+            "war",
+        ),
+        "civilWar" if !empty => (
+            format!("{viewer} 的一句话，{target}自己人打起来了，内战爆发"),
+            "war",
+        ),
+        _ => return None,
+    };
+
+    // 连击是直播里最有面子的一句，单独加个前缀
+    let line = if combo >= 3 {
+        format!("连击 ×{combo}！{line}")
+    } else {
+        line
+    };
+    Some((line, tone))
 }
 
 fn is_unknown_error(message: &str) -> bool {
@@ -523,12 +640,7 @@ pub async fn execute_gift(
 
     // 镜头联动：只在「看得见」的动作上切镜头，慢变量（腐化、贸易）不抢画面
     if ok && config.focus_on_action && is_visible_action(&action) {
-        let st = state.clone();
-        let nation_id = member.nation_id;
-        tokio::spawn(async move {
-            // 镜头接口不可用时会自己失败返回，不影响主流程
-            let _ = crate::world::camera::focus(&st.game.bridge, "nation", nation_id).await;
-        });
+        focus_then_return(state.clone(), "nation", member.nation_id);
     }
     let skipped = result.get("skipped") == Some(&Value::Bool(true));
     let error_text = result.get("error").and_then(|v| v.as_str()).unwrap_or_default().to_string();
@@ -540,7 +652,7 @@ pub async fn execute_gift(
     };
 
     let mut change_text = String::new();
-    let message = if !ok {
+    let mut message = if !ok {
         if nation_dead {
             format!("{name} 想{intent}，但「{}」已灭亡", member.nation_name)
         } else if unknown {
@@ -662,6 +774,18 @@ pub async fn execute_gift(
 
     if ok && !change_text.is_empty() {
         state.record_change(name, &member.nation_name, &action, &change_text);
+    }
+
+    // 连击只在播报里体现：一次 group 只执行一次动作，避免十连击刷十次
+    if payload.combo > 1 {
+        message = format!("{message}（连击 ×{}）", payload.combo);
+    }
+
+    // 解说员念的是「节目版」，事件流留的是「事实版」
+    if ok && !skipped {
+        if let Some((line, tone)) = show_line(&action, name, &member.nation_name, &result, payload.combo) {
+            crate::show::narrator::queue_viewer(state, line, tone);
+        }
     }
 
     state.push_event(

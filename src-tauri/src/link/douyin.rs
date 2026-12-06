@@ -45,11 +45,35 @@ pub fn status(state: &AppState) -> Value {
     }
 }
 
-pub fn stop(state: &AppState) -> Value {
+pub fn stop(state: &Arc<AppState>) -> Value {
     if let Some(r) = state.douyin.lock().unwrap().take() {
         r.task.abort();
     }
+    let gifts = state.live.lock().unwrap().gift_count;
+    state.mark_live_stopped();
+    announce_close(state, gifts);
     json!({ "ok": true })
+}
+
+/// 开播口播：先说清楚「这局有多少国、你要怎么参与」，观众才接得上话。
+async fn announce_open(state: &Arc<AppState>) {
+    let nations = state.game.list_nations(false).await.map(|list| list.len()).unwrap_or(0);
+    let line = if nations > 0 {
+        format!("开播了。今晚这块大陆上有{nations}个势力，进场先发「加入 国名」，你的礼物就是他们的国运")
+    } else {
+        "开播了。进场先发「加入 国名」，再说一遍，你的礼物就是他们的国运".to_string()
+    };
+    crate::show::narrator::queue_viewer(state, line, "rise");
+}
+
+/// 收播口播：给这一场一个结算，观众才有「下次还来」的理由。
+fn announce_close(state: &Arc<AppState>, gifts: u64) {
+    let line = if gifts > 0 {
+        format!("本场收播。今晚一共{gifts}份礼物，改写了这块大陆的模样，下一场见")
+    } else {
+        "本场收播，谢谢各位陪着看完了这一局，下一场见".to_string()
+    };
+    crate::show::narrator::queue_viewer(state, line, "calm");
 }
 
 pub async fn start(state: Arc<AppState>, room_input: String, host_option: Option<String>, cookie_option: Option<String>) -> Value {
@@ -102,6 +126,8 @@ pub async fn start(state: Arc<AppState>, room_input: String, host_option: Option
             Ok(ws) => {
                 let task = tokio::spawn(listen_loop(state.clone(), ws, host.clone(), target_id.clone(), cookie.clone()));
                 *state.douyin.lock().unwrap() = Some(Running { room_id: target_id.clone(), host: host.clone(), task });
+                state.mark_live_started();
+                announce_open(&state).await;
                 return json!({ "ok": true, "roomId": target_id, "host": host, "resolved": resolved, "title": title });
             }
             Err(err) => failures.push(format!("{host}：{err}")),
@@ -297,6 +323,9 @@ async fn listen_loop(state: Arc<AppState>, mut ws: Ws, host: String, room_id: St
         }
         if !reconnected {
             state.push_event(FmsEvent::new("system", format!("抖音连接错误：{last_error}")));
+            let gifts = state.live.lock().unwrap().gift_count;
+            state.mark_live_stopped();
+            announce_close(&state, gifts);
             *state.douyin.lock().unwrap() = None;
             return;
         }
@@ -367,16 +396,18 @@ async fn handle_frame(state: &Arc<AppState>, ws: &mut Ws, data: &[u8]) -> std::r
                 let gift_name = gift.gift.as_ref().map(|g| g.name.clone()).unwrap_or_default();
                 let repeat = if gift.repeat_count > 0 { gift.repeat_count } else { 1 };
                 let msg_id = gift.common.as_ref().map(|c| c.msg_id).unwrap_or(0);
+                // 连击按 group 去重：同一个 group 只执行一次动作，重复包只更新连击数，
+                // 避免「嘉年华 ×10」被当成十次独立动作刷穿配额。
                 let event_id = if gift.group_id != 0 {
-                    format!("{}:{}", gift.group_id, repeat)
+                    format!("combo-{}", gift.group_id)
                 } else if msg_id != 0 {
-                    msg_id.to_string()
+                    format!("msg-{msg_id}")
                 } else {
-                    format!("{viewer_id}-{gift_id}-{repeat}")
+                    format!("raw-{viewer_id}-{gift_id}-{repeat}")
                 };
                 let state = state.clone();
                 tokio::spawn(async move {
-                    live::handle_gift(&state, &viewer_id, &display_name, &gift_id, &gift_name, &event_id).await;
+                    live::handle_gift(&state, &viewer_id, &display_name, &gift_id, &gift_name, &event_id, repeat).await;
                 });
             }
             "WebcastLikeMessage" => {

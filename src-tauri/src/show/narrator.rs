@@ -570,6 +570,33 @@ pub async fn preview(state: &Arc<AppState>, text: String) -> Result<NarrateItem,
     result.map(|_| item)
 }
 
+/// 观众动作 / 开播收播的「现场稿件」：插到队头，等当前这句念完就播。
+///
+/// 和游戏事件的差别是：这是直播里观众自己干的事，必须优先、必须带名字，
+/// 否则「花了钱看不出发生了什么」。
+pub fn queue_viewer(state: &Arc<AppState>, text: String, tone: &str) -> bool {
+    let cfg = state.config_snapshot().narrator;
+    if !cfg.enabled || text.trim().is_empty() {
+        return false;
+    }
+    let item = NarrateItem {
+        id: format!("live-{}", now_ms()),
+        kind: "viewer".to_string(),
+        text: ensure_sentence(&text),
+        tone: tone.to_string(),
+        source: "viewer".to_string(),
+        time: now_ms(),
+        tier: 2,
+    };
+    let mut rt = state.narrator.lock().unwrap();
+    // 插到队头：观众刚花了钱，不能排在贸易协定后面
+    rt.pending.push_front(item);
+    while rt.pending.len() > PENDING_LIMIT {
+        rt.pending.pop_back();
+    }
+    true
+}
+
 /// 清空已播解说列表（不动配置）。
 pub fn clear(state: &Arc<AppState>) {
     state.narrator.lock().unwrap().items.clear();

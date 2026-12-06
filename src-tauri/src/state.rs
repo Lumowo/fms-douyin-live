@@ -531,7 +531,8 @@ impl AppState {
             config_path,
             membership: Mutex::new(membership),
             likes: Mutex::new(Likes::default()),
-            live: Mutex::new(LiveState { started_at: now_ms(), gift_count: 0 }),
+            // 开播时刻由抖音连接成功时写入（0 = 未开播），不再拿进程启动时间冒充
+            live: Mutex::new(LiveState { started_at: 0, gift_count: 0 }),
             changes: Mutex::new(VecDeque::new()),
             change_seq: AtomicU64::new(0),
             gift_names: Mutex::new(GiftNameBook::default()),
@@ -655,6 +656,22 @@ impl AppState {
                 .with_change(item.clone()),
         );
         item
+    }
+
+    /// 抖音弹幕连接成功 = 本场开播。重复调用不刷新开播时刻。
+    pub fn mark_live_started(&self) {
+        let mut live = self.live.lock().unwrap();
+        if live.started_at == 0 {
+            live.started_at = now_ms();
+        }
+        live.gift_count = 0;
+    }
+
+    /// 断开 / 网关彻底连不上 = 本场收播，时长与礼物数归零，等下一场重新计时。
+    pub fn mark_live_stopped(&self) {
+        let mut live = self.live.lock().unwrap();
+        live.started_at = 0;
+        live.gift_count = 0;
     }
 
     /// 按势力聚合观众数，数量多的排前面

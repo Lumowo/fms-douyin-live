@@ -1262,7 +1262,7 @@ function fmtClock(ms) {
 }
 
 function tickLive() {
-  document.getElementById('liveTime').textContent = liveStartedAt ? fmtClock(Date.now() - liveStartedAt) : '00:00:00';
+  document.getElementById('liveTime').textContent = liveStartedAt ? fmtClock(Date.now() - liveStartedAt) : '未开播';
 }
 setInterval(tickLive, 1000);
 
@@ -1329,7 +1329,7 @@ function renderConn(state) {
   document.getElementById('likeTotal').textContent = typeof total === 'number' ? `累计 ${total}` : '';
 
   if (state.live) {
-    if (state.live.startedAt) liveStartedAt = state.live.startedAt;
+    liveStartedAt = state.live.startedAt || null;
     document.getElementById('liveGifts').textContent = String(state.live.giftCount ?? 0);
     tickLive();
   }
