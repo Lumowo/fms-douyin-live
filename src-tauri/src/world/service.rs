@@ -378,6 +378,89 @@ const JS_GOLD_RAID: &str = r#"(async () => {
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 })()"#;
 
+/// 挥师进攻：挑本国一支军团，`ARMY_ATTACK_ORDER` 打向交战对手里最弱的一国。
+///
+/// 军队类 intent 和金币一样**不走** `editor.editObject`（那条通路只认编辑器作用域的
+/// 17 个 nation_action），必须走 `sim.dispatch`；dispatch 对军队 intent 返回的也是
+/// 无意义的结果数组，所以实际效果要回读 `sim.query('army', {id})` 的 order 字段确认。
+const JS_ARMY_ASSAULT: &str = r#"(async () => {
+  try {
+    const host = window.host; const nationId = __NATION_ID__;
+    const frame = host.getRenderFrame ? host.getRenderFrame() : null;
+    if (!frame || !frame.armies) return { ok: false, error: '渲染帧不可用' };
+    const nations = frame.nations instanceof Map ? [...frame.nations.values()] : Object.values(frame.nations);
+    const mine = (frame.armies || []).filter((a) => a && a.nationId === nationId && a.state !== 'dead');
+    if (!mine.length) return { ok: false, error: '本国现在没有可调动的军团' };
+    const others = nations.filter((n) => n && n.id !== nationId && n.active !== false && !n.isBlankState && !n.isWasteland && (n.provinceIds || []).length > 0);
+    const atWar = typeof frame.isAtWar === 'function' ? others.filter((n) => frame.isAtWar(nationId, n.id)) : [];
+    if (!atWar.length) return { ok: false, error: '本国当前没有交战对手，无从挥师' };
+    const mp = (host.map && host.map.provinces) || null;
+    const self = nations.find((n) => n.id === nationId);
+    const own = new Set(((self && self.provinceIds) || []).slice());
+    for (const a of mine) if (a.provinceId != null) own.add(a.provinceId);
+    const adjacent = (n) => {
+      if (!mp) return null;
+      for (const pid of (n.provinceIds || [])) {
+        const p = mp[pid];
+        if (!p || !p.neighbors) continue;
+        const ns = p.neighbors instanceof Set ? p.neighbors : new Set(p.neighbors);
+        for (const nb of ns) if (own.has(nb)) return pid;
+      }
+      return null;
+    };
+    const target = atWar.slice().sort((a, b) => (a.provinceIds || []).length - (b.provinceIds || []).length)[0];
+    let targetPid = adjacent(target);
+    if (targetPid == null) targetPid = target.capitalProvinceId != null ? target.capitalProvinceId : (target.provinceIds || [])[0];
+    if (targetPid == null) return { ok: false, error: '找不到可以进攻的敌国省份' };
+    const ready = mine.filter((a) => a.state !== 'reorganizing');
+    const pick = ready.filter((a) => own.has(a.provinceId))[0] || ready[0] || mine[0];
+    let before = null;
+    try { const q = await host.sim.query('army', { id: pick.id }); before = q ? { order: q.order, provinceId: q.provinceId, troops: q.troops } : null; } catch (e) {}
+    await host.sim.dispatch([{ type: 'army_attack_order', armyId: pick.id, targetPid }]);
+    let after = null;
+    try { const q2 = await host.sim.query('army', { id: pick.id }); after = q2 ? { order: q2.order, attackProvinceId: q2.attackProvinceId, targetProvinceId: q2.destinationProvinceId, troops: q2.troops } : null; } catch (e) {}
+    const pname = mp && mp[targetPid] ? mp[targetPid].name : '';
+    const accepted = !!after && (after.order !== (before && before.order) || after.attackProvinceId === targetPid || after.targetProvinceId === targetPid);
+    return { ok: true, value: { armyId: pick.id, targetId: target.id, targetName: target.name || '', targetPid, targetProvince: pname, before, after, accepted } };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+})()"#;
+
+/// 斩军：把交战对手兵力最多的一支军团砍掉 `__PCT__` 比例（默认 0.35）。
+///
+/// `damage_army` 的 `amount` **不是人头数，是十人单位**：实测 1000 兵的军团
+/// amount=5 → 掉 50 人、10 → 100、25 → 250、50 → 500，即 `人头 = amount × 10`。
+/// 所以先用 `sim.query('army')` 读 troops，再按 `troops / 10 × 比例` 换算；
+/// 换算错的后果很直接：按人头写 1500 打 3000 兵的军团会直接把它打没。
+const JS_ARMY_ROUT: &str = r#"(async () => {
+  try {
+    const host = window.host; const nationId = __NATION_ID__; const pct = __PCT__;
+    const frame = host.getRenderFrame ? host.getRenderFrame() : null;
+    if (!frame || !frame.armies) return { ok: false, error: '渲染帧不可用' };
+    const nations = frame.nations instanceof Map ? [...frame.nations.values()] : Object.values(frame.nations);
+    const others = nations.filter((n) => n && n.id !== nationId && n.active !== false && !n.isBlankState && !n.isWasteland && (n.provinceIds || []).length > 0);
+    const atWar = typeof frame.isAtWar === 'function' ? others.filter((n) => frame.isAtWar(nationId, n.id)) : [];
+    if (!atWar.length) return { ok: false, error: '本国当前没有交战对手，斩不到敌军' };
+    const warIds = new Set(atWar.map((n) => n.id));
+    const pool = (frame.armies || []).filter((a) => a && warIds.has(a.nationId) && a.state !== 'dead');
+    if (!pool.length) return { ok: false, error: '交战对手现在没有在编军团' };
+    let best = null;
+    for (const a of pool.slice(0, 40)) {
+      try {
+        const q = await host.sim.query('army', { id: a.id });
+        if (!q || q.state === 'dead') continue;
+        const troops = Number(q.troops) || 0;
+        if (troops > 0 && (!best || troops > best.troops)) best = { id: a.id, troops, nationId: a.nationId, name: q.nationName || '', provinceName: q.provinceName || '', army: q };
+      } catch (e) {}
+    }
+    if (!best) return { ok: false, error: '没有读到可打击的敌军' };
+    const amount = Math.max(1, Math.floor(best.troops / 10 * pct));
+    await host.sim.dispatch([{ type: 'damage_army', armyId: best.id, amount, statAmount: amount }]);
+    let afterTroops = null;
+    try { const q2 = await host.sim.query('army', { id: best.id }); afterTroops = q2 ? Number(q2.troops) : null; } catch (e) {}
+    return { ok: true, value: { armyId: best.id, targetId: best.nationId, targetName: best.name, provinceName: best.provinceName, amount, before: best.troops, after: afterTroops, lost: afterTroops != null ? best.troops - afterTroops : null } };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+})()"#;
+
 fn ok(extra: Value) -> Value {
     let mut map = Map::new();
     map.insert("ok".into(), Value::Bool(true));
@@ -550,6 +633,16 @@ impl GameService {
                 let amount = if opts.amount > 0.0 { opts.amount } else { DEFAULT_GOLD };
                 let expr = JS_GOLD_RAID.replace("__NATION_ID__", &nid).replace("__AMOUNT__", &num(amount));
                 self.wrap(expr, "掠夺失败").await
+            }
+            "armyAssault" => {
+                self.wrap(JS_ARMY_ASSAULT.replace("__NATION_ID__", &nid), "挥师失败").await
+            }
+            "armyRout" => {
+                let pct = if opts.amount > 0.0 { (opts.amount / 100.0).clamp(0.1, 0.8) } else { 0.35 };
+                let expr = JS_ARMY_ROUT
+                    .replace("__NATION_ID__", &nid)
+                    .replace("__PCT__", &format!("{pct}"));
+                self.wrap(expr, "斩军失败").await
             }
             other => json!({ "ok": false, "error": format!("未知动作：{other}") }),
         }

@@ -347,6 +347,8 @@ fn is_visible_action(action: &str) -> bool {
             | "civilWar"
             | "inciteRebellion"
             | "appointLeader"
+            | "armyAssault"
+            | "armyRout"
     )
 }
 
@@ -692,6 +694,30 @@ pub async fn execute_gift(
                     member.nation_name,
                     fmt1(gained)
                 )
+            }
+            "armyAssault" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or("敌国");
+                let province = result.get("targetProvince").and_then(|v| v.as_str()).unwrap_or_default();
+                let place = if province.is_empty() { target.to_string() } else { format!("{target}·{province}") };
+                change_text = format!("军团杀向「{place}」");
+                format!("{name} 下令「{}」的军团杀向「{place}」", member.nation_name)
+            }
+            "armyRout" => {
+                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or("敌军");
+                let before = result.get("before").and_then(|v| v.as_f64());
+                let lost = result.get("lost").and_then(|v| v.as_f64());
+                change_text = match lost {
+                    Some(l) => format!("重创「{target}」一支军团，折兵 {}", fmt1(l)),
+                    None => format!("重创「{target}」一支军团"),
+                };
+                match (before, lost) {
+                    (Some(b), Some(l)) => format!(
+                        "{name} 一击重创「{target}」的军团，{} → {} 兵",
+                        fmt1(b),
+                        fmt1((b - l).max(0.0))
+                    ),
+                    _ => format!("{name} 一击重创「{target}」的军团"),
+                }
             }
             other => format!("{name} 触发 {other}"),
         }

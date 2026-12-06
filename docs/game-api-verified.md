@@ -237,3 +237,40 @@ const sel = await host.sim.query('mapSelection', { provinceId: 168 });
 `annex` / `independence` / `civilWar` 三个会永久改地图结构（灭国 / 独立 / 裂国），
 定为**仅主播**：`catalog::audience_allowed()` 在礼物链路上直接拦，
 前端礼物下拉用 `api_gifts.audienceActions`（不含这三个），主播手动测试按钮仍可全量调用。
+### 9.4 军事层：挥师与斩军（21 个动作）
+
+军事动作全部是 **intent 通道**，和金币一样不能走 `editor.editObject`，必须 `sim.dispatch`。
+返回同样是 `[null]`，效果要靠回读确认：军队用 `sim.query('army', { id })`。
+
+`sim.query('army', { id })` 的关键字段：
+`{id, ordinal, nationId, nationName, state, type, order, provinceId, provinceName,
+destinationProvinceId, attackProvinceId, status:{kind,provinceId,provinceName}, troops,
+maxTroops, power, units:[{type,count,max,morale}], enemiesDestroyed, campaigns}`。
+注意参数键是 **`id`**（`{armyId}` 返回 `null`）。
+
+渲染帧 `armies[]` 每项只有
+`{id, nationId, x, y, state, provinceId, targetProvinceId, attackTargetPid, unitTypeId,
+unitKey, isEmergencyCall, atSea, isAttacking, playerOrderPid, playerOrderHold}`——
+**没有 troops**，要兵力必须逐个 query。
+
+**挥师 `armyAssault`**：挑本国一支军团 → `{type:'army_attack_order', armyId, targetPid}`，
+目标取当前交战对手里省份最少的一国，优先它和本国接壤的省份，否则打首府。
+实测（莱奥斯 id=29 → 卡恩堡 id=10 首府 190 多库姆斯克）：
+军团 3256 从 `state:idle` 变成 `state:moving`，
+`destinationProvinceId` / `attackProvinceId` 都变成 190，
+`status.kind` 变成 `goingToAttack`。
+**注意 `order` 字段不会变**（本来就是 `attack_enemy_province`），
+不能用它判断命令是否生效，要看 `attackProvinceId`。
+
+**斩军 `armyRout`**：`{type:'damage_army', armyId, amount, statAmount}`，
+打在交战对手兵力最多的一支军团上。
+
+**关键坑：`amount` 不是人头数，是「十人单位」，实际掉兵 = amount × 10。**
+实测同一支 1000 兵的军团：amount 5 → 剩 950、10 → 剩 900、25 → 剩 750、50 → 剩 500。
+所以按人头写会夸张 10 倍：拿 1500 打 3000 兵的军团会把它整支打没（实测 7225 号直接消失）。
+正确换算：`amount = troops / 10 * 比例`；默认 35%，
+实测 3000 兵 → amount 105 → 剩 1950，误差为 0。
+
+两道副作用：被打残的军团会进入 `state:reorganizing`（回城补员）；
+`damage_army` 在交战状态下可能同时触发同回合的交战结算，所以报文里的
+「掉多少兵」一律用**前后回读的真实差值**，不用计划值。

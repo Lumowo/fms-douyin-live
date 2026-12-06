@@ -1,8 +1,8 @@
 //! 礼物动作目录：key → 简短标签 / 详细说明。
 //! 供前端规则表下拉与「测试动作」按钮共用。
 
-/// 19 个可用动作：(key, 简短标签)
-pub const ACTIONS: [(&str, &str); 19] = [
+/// 21 个可用动作：(key, 简短标签)
+pub const ACTIONS: [(&str, &str); 21] = [
     ("placeArmy", "增兵：本国首都放置 1 支随机军队"),
     ("lowerCorruption", "反腐：本国腐化降低一档"),
     ("ceasefire", "停战：与一个交战方停战"),
@@ -22,6 +22,8 @@ pub const ACTIONS: [(&str, &str); 19] = [
     ("appointLeader", "换首领：任命一位能力更强的继承人当家"),
     ("nationGold", "注资：往本国国库打一笔金币"),
     ("goldRaid", "掠夺：从最富的对手国库抢一笔钱"),
+    ("armyAssault", "挥师：调本国一支军团进攻敌国省份"),
+    ("armyRout", "斩军：重创一支敌国军团，砍掉半数兵力"),
 ];
 
 /// 只给主播手动用、不对观众开放的动作。
@@ -36,7 +38,7 @@ pub fn audience_allowed(action: &str) -> bool {
 }
 
 /// 动作详细说明（规则悬浮提示与新增规则说明共用）
-pub const ACTION_DETAILS: [(&str, &str); 19] = [
+pub const ACTION_DETAILS: [(&str, &str); 21] = [
     ("placeArmy", "在该势力首都放置 1 支随机兵种；若配置里指定了固定兵种则使用该兵种。每次触发 1 支。"),
     ("lowerCorruption", "把该势力国运值下调一档：政治清明 → 轻度腐败 → 中度腐败 → 严重腐败；已是最高档时提示无法再降。"),
     ("ceasefire", "从该势力当前交战对手中依次尝试，与第一个接受的对象停战；没有交战时不生效。"),
@@ -56,6 +58,8 @@ pub const ACTION_DETAILS: [(&str, &str); 19] = [
     ("appointLeader", "读该势力的首领候选人，按魅力+军事+外交+行政的总分排序，取最高的一位任命为新首领；现任首领本人不计入候选。"),
     ("nationGold", "直接给该势力国库加一笔金币（默认 800），国库数字会立刻变化，不经过月结算。"),
     ("goldRaid", "从对手国库划走一笔金币（默认 800）转入该势力：优先挑正在交战的对手，没有交战则挑版图最大的；对方余额不足时按实际余额转移。"),
+    ("armyAssault", "挑本国一支现役军团，下令进攻当前交战对手里最弱的一国：优先该敌国与本国接壤的省份，不接壤时直接打它的首府。没有交战对手或本国无兵时不生效。"),
+    ("armyRout", "从当前交战对手的军团里挑兵力最多的一支，直接砍掉其约半数兵力（按 50% 结算，至少 1 人）。没有交战或对手无兵时不生效。"),
 ];
 
 pub fn is_valid(action: &str) -> bool {
@@ -112,6 +116,8 @@ pub fn intent(action: &str) -> String {
         "appointLeader" => "换掉当家人",
         "nationGold" => "给国库注资",
         "goldRaid" => "掠夺对手国库",
+        "armyAssault" => "挥师进攻",
+        "armyRout" => "重创敌军",
         other => other,
     }
     .to_string()

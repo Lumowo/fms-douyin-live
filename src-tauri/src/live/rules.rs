@@ -36,6 +36,8 @@ pub fn key_of(action: &str) -> &'static str {
         "appointLeader" => "appointLeader",
         "nationGold" => "gold",
         "goldRaid" => "goldRaid",
+        "armyAssault" => "armyAssault",
+        "armyRout" => "armyRout",
         "join" => "join",
         "likeBonus" => "likeBonus",
         _ => "misc",
@@ -121,6 +123,10 @@ impl Rules {
         // 钱：单次上限压住，防止一笔把一局的经济搞崩
         limits.insert("gold".to_string(), ActionLimit::new(8, 0, 5));
         limits.insert("goldRaid".to_string(), ActionLimit::new(1, 180, 1));
+
+        // 军事：一场仗会被改命，所以每人次数少、间隔长
+        limits.insert("armyAssault".to_string(), ActionLimit::new(1, 120, 1));
+        limits.insert("armyRout".to_string(), ActionLimit::new(1, 180, 1));
 
         Self {
             limits: Mutex::new(limits),
