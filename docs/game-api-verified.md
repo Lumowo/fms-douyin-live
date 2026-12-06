@@ -261,6 +261,25 @@ v2 一度把动作扩到 21 个（换首领 / 注资 / 掠夺 / 挥师 / 斩军�
 63.33（中度腐败）→ 69（轻度腐败），`editNationMetadata` 返回
 `{ok:true, before:{destiny:63.33}, after:{destiny:69}}`。
 回读若拿到旧值（inspector 缓存未刷），按目标档位报数，不按回读报。
+
+### 9.5 势力列表解析的坑（2026-12-06 修）
+
+`JS_LIST_NATIONS` 读渲染帧的 `nations`，但渲染帧每项**没有 `isWasteland`、也没有 `fullName`**。
+旧写法直接搬 `isWasteland: n.isWasteland`，值是 `undefined`，`JSON.stringify` 时字段整条消失，
+Rust 的 `Nation` 反序列化就报 `missing field isWasteland`，结果**整个势力列表为空**——
+界面上表现为「暂无势力（确认游戏已加载世界）」、观众发「加入 势力名」被拒。
+
+渲染帧每项实测字段（142 项逐个核对，无缺项）：
+`{id, name, color, active, isBlankState, capitalProvinceId, center, provinceIds,
+allyIds, overlordId, vassalIds, cultureName}`。
+
+`getDisplayState().nations` 才有 `isWasteland`（另带 `fullName`、`visualOwnerId`，但没有 `center`）。
+所以荒野标记得从 `getDisplayState()` 借一份 id 集合来过滤。
+另外 `Nation` 的 `active` / `is_blank_state` / `is_wasteland` / `name` / `full_name`
+都加了 `#[serde(default)]` 兜底，以后游戏再删字段也不会整表解析失败。
+
+修完实测：势力列表 18 个正常列出，`u001` 弹幕「加入 莱奥斯」成功，
+反腐与停战两个动作端到端跑通（事件流 CHANGE + TEST 各两条）。
 ### 9.4 已退役的五个动作：通道结论留档
 
 这五个动作本身已经撤掉，但下面这些通道是实测有效的，以后要重接直接用。

@@ -16,13 +16,22 @@ const CACHE_TTL: Duration = Duration::from_secs(3);
 #[serde(rename_all = "camelCase")]
 pub struct Nation {
     pub id: u64,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub full_name: String,
     pub capital_province_id: Option<u64>,
     pub province_count: usize,
+    #[serde(default = "yes")]
     pub active: bool,
+    #[serde(default)]
     pub is_blank_state: bool,
+    #[serde(default)]
     pub is_wasteland: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// 动作调用可选项
@@ -38,18 +47,24 @@ pub struct ExecOpts {
 
 // 势力列表优先走 `getDisplayState()`（实测可用），但它的每项不带质心/颜色值，
 // 势力盘要镜头定位和国旗色，所以这里改读渲染帧（`nations` 是 Map，不是数组）。
+// 渲染帧的每项**没有** isWasteland / fullName（实测 142 项字段只有 id/name/color/
+// active/isBlankState/capitalProvinceId/center/provinceIds/allyIds/overlordId/
+// vassalIds/cultureName）。荒野标记只能从 getDisplayState() 借一份 id 白名单过来，
+// 否则字段是 undefined，过 JSON 时直接消失，Rust 反序列化会报 missing field。
 const JS_LIST_NATIONS: &str = r#"(() => {
   try {
     const f = window.host.getRenderFrame && window.host.getRenderFrame();
     if (!f || !f.nations) return { ok: false, error: '渲染帧不可用' };
     const m = f.nations;
     const list = m instanceof Map ? [...m.values()] : Object.values(m);
+    const ds = window.host.getDisplayState && window.host.getDisplayState();
+    const wasteland = new Set(((ds && ds.nations) || []).filter((n) => n && n.isWasteland).map((n) => n.id));
     const nations = list.map((n) => ({
-      id: n.id, name: n.name, fullName: n.fullName || n.name,
+      id: n.id, name: n.name || '', fullName: n.fullName || n.name || '',
       capitalProvinceId: n.capitalProvinceId == null ? null : n.capitalProvinceId,
       provinceCount: (n.provinceIds || []).length,
-      active: n.active, isBlankState: n.isBlankState, isWasteland: n.isWasteland,
-    })).filter((n) => n.active !== false && !n.isWasteland && !n.isBlankState && n.provinceCount > 0);
+      active: n.active !== false, isBlankState: n.isBlankState === true, isWasteland: wasteland.has(n.id),
+    })).filter((n) => n.active && !n.isWasteland && !n.isBlankState && n.provinceCount > 0);
     return { ok: true, value: nations };
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 })()"#;
