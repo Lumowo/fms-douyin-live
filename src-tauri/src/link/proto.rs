@@ -90,3 +90,50 @@ pub struct LikeMessage {
     #[prost(message, optional, tag = "5")]
     pub user: Option<User>,
 }
+
+/// 进场消息（MemberMessage）。`member_count` 是房间里累计进场人数。
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MemberMessage {
+    #[prost(message, optional, tag = "1")]
+    pub common: Option<Common>,
+    #[prost(message, optional, tag = "2")]
+    pub user: Option<User>,
+    #[prost(uint64, tag = "3")]
+    pub member_count: u64,
+    /// 1 = 进入直播间
+    #[prost(uint64, tag = "10")]
+    pub action: u64,
+}
+
+/// 在线人数（RoomUserSeqMessage）。`total` 是当前在线，`pop_str` 是「1.2万」这种展示串。
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RoomUserSeqMessage {
+    #[prost(message, optional, tag = "1")]
+    pub common: Option<Common>,
+    #[prost(uint64, tag = "3")]
+    pub total: u64,
+    #[prost(string, tag = "4")]
+    pub pop_str: String,
+}
+
+/// 关注 / 分享（SocialMessage）。`action` 1 = 关注，`share_type` 非 0 = 分享。
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SocialMessage {
+    #[prost(message, optional, tag = "1")]
+    pub common: Option<Common>,
+    #[prost(message, optional, tag = "2")]
+    pub user: Option<User>,
+    #[prost(uint64, tag = "3")]
+    pub share_type: u64,
+    #[prost(uint64, tag = "4")]
+    pub action: u64,
+}
+
+/// 直播控制（ControlMessage）。`status` 3 = 直播结束。
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ControlMessage {
+    #[prost(message, optional, tag = "1")]
+    pub common: Option<Common>,
+    #[prost(int32, tag = "2")]
+    pub status: i32,
+}

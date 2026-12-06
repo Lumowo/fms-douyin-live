@@ -149,6 +149,7 @@ pub async fn api_state(state: State<'_, std::sync::Arc<AppState>>) -> Result<Val
         "likes": { "total": likes_total },
         "likeReward": state.like_reward_view(),
         "live": { "startedAt": live_started_at, "giftCount": gift_count },
+        "online": state.online_count(),
         "queue": { "pending": state.queue.pending() },
         "giftRules": config.gift_rules,
         "douyin": douyin::status(&state),
@@ -481,10 +482,38 @@ pub async fn api_douyin_start(
         .map(|c| c.trim().to_string())
         .filter(|c| !c.is_empty())
         .or_else(|| Some(cfg.douyin.cookie).filter(|c| !c.is_empty()));
+    let cookie_for_save = cookie.clone();
+    let host_for_save = host.clone();
 
     let result = douyin::start(state.clone(), room.clone(), host, cookie).await;
     let ok = result.get("ok") == Some(&Value::Bool(true));
     if ok {
+        // 连上就把房间号 / 网关 / cookie 落盘，下次开播不用重填
+        let room_saved = result
+            .get("roomId")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(room.as_str())
+            .to_string();
+        let host_saved = result
+            .get("host")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .or(host_for_save)
+            .unwrap_or_default();
+        let snapshot = {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.douyin.room_id = room_saved;
+            if !host_saved.is_empty() {
+                cfg.douyin.host = host_saved;
+            }
+            if let Some(c) = cookie_for_save {
+                cfg.douyin.cookie = c;
+            }
+            cfg.clone()
+        };
+        state.save_config(&snapshot);
         let title = result.get("title").and_then(|v| v.as_str()).unwrap_or("");
         let resolved = result.get("resolved").and_then(|v| v.as_bool()).unwrap_or(false);
         let target = result.get("roomId").and_then(|v| v.as_str()).unwrap_or("");

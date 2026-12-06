@@ -494,6 +494,8 @@ pub struct AppState {
     pub rules: crate::live::rules::Rules,
     /// 开战公投
     pub vote: crate::live::vote::Vote,
+    /// 抖音在线人数（RoomUserSeq 推送，断开归零）
+    pub online: AtomicU64,
 }
 
 impl AppState {
@@ -547,6 +549,7 @@ impl AppState {
             board: crate::world::board::Board::new(),
             rules: crate::live::rules::Rules::with_defaults(),
             vote: crate::live::vote::Vote::new(),
+            online: AtomicU64::new(0),
         });
         state.push_event(FmsEvent::new("system", "FMS 互动台已就绪"));
         state
@@ -665,6 +668,7 @@ impl AppState {
             live.started_at = now_ms();
         }
         live.gift_count = 0;
+        self.online.store(0, Ordering::SeqCst);
     }
 
     /// 断开 / 网关彻底连不上 = 本场收播，时长与礼物数归零，等下一场重新计时。
@@ -672,6 +676,16 @@ impl AppState {
         let mut live = self.live.lock().unwrap();
         live.started_at = 0;
         live.gift_count = 0;
+        self.online.store(0, Ordering::SeqCst);
+    }
+
+    /// 在线人数：抖音每隔几秒推一次，断开时不作数
+    pub fn set_online(&self, count: u64) {
+        self.online.store(count, Ordering::SeqCst);
+    }
+
+    pub fn online_count(&self) -> u64 {
+        self.online.load(Ordering::SeqCst)
     }
 
     /// 按势力聚合观众数，数量多的排前面

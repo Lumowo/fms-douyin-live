@@ -17,7 +17,10 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::live;
-use crate::link::proto::{ChatMessage, GiftMessage, LikeMessage, PushFrame, Response as DyResponse, User};
+use crate::link::proto::{
+    ChatMessage, ControlMessage, GiftMessage, LikeMessage, MemberMessage, PushFrame, Response as DyResponse,
+    RoomUserSeqMessage, SocialMessage, User,
+};
 use crate::link::sign::{md5_hex, sign_quick};
 use crate::state::{AppState, FmsEvent};
 
@@ -39,9 +42,19 @@ pub struct Running {
 }
 
 pub fn status(state: &AppState) -> Value {
+    let (has_cookie, saved_room) = {
+        let cfg = state.config.lock().unwrap();
+        (!cfg.douyin.cookie.trim().is_empty(), cfg.douyin.room_id.clone())
+    };
     match state.douyin.lock().unwrap().as_ref() {
-        Some(r) => json!({ "running": true, "roomId": r.room_id, "host": r.host, "connected": true }),
-        None => json!({ "running": false, "roomId": Value::Null, "host": Value::Null, "connected": false }),
+        Some(r) => json!({ "running": true, "roomId": r.room_id, "host": r.host, "connected": true, "hasCookie": has_cookie }),
+        None => json!({
+            "running": false,
+            "roomId": if saved_room.is_empty() { Value::Null } else { Value::String(saved_room) },
+            "host": Value::Null,
+            "connected": false,
+            "hasCookie": has_cookie
+        }),
     }
 }
 
@@ -416,6 +429,50 @@ async fn handle_frame(state: &Arc<AppState>, ws: &mut Ws, data: &[u8]) -> std::r
                 let count = if like.count > 0 { like.count } else if like.total > 0 { like.total } else { 1 };
                 live::handle_like(state, &viewer_id, &display_name, count);
             }
+            // 进场：观众最容易「被看见」的时刻，点名欢迎
+            "WebcastMemberMessage" => {
+                let Ok(member) = MemberMessage::decode(&message.payload[..]) else { continue };
+                if member.action > 1 {
+                    continue;
+                }
+                let (_viewer_id, display_name) = user_labels(&member.user);
+                let who = if display_name.trim().is_empty() { "观众" } else { display_name.as_str() };
+                state.push_event(
+                    FmsEvent::new("enter", format!("{who} 进入直播间"))
+                        .with_viewer(who)
+                        .with_ok(true),
+                );
+            }
+            // 在线人数：每几秒推一次，直接覆盖，不做累加
+            "WebcastRoomUserSeqMessage" => {
+                let Ok(seq) = RoomUserSeqMessage::decode(&message.payload[..]) else { continue };
+                let count = if seq.total > 0 { seq.total } else { parse_pop(&seq.pop_str) };
+                if count > 0 {
+                    state.set_online(count);
+                }
+            }
+            // 关注 / 分享
+            "WebcastSocialMessage" => {
+                let Ok(social) = SocialMessage::decode(&message.payload[..]) else { continue };
+                let (_, display_name) = user_labels(&social.user);
+                let who = if display_name.trim().is_empty() { "观众" } else { display_name.as_str() };
+                let what = if social.share_type != 0 { "分享了直播间" } else { "关注了主播" };
+                state.push_event(
+                    FmsEvent::new("social", format!("{who} {what}"))
+                        .with_viewer(who)
+                        .with_ok(true),
+                );
+            }
+            // 主播下播：本场到此为止，时长与在线人数归零
+            "WebcastControlMessage" => {
+                let Ok(ctrl) = ControlMessage::decode(&message.payload[..]) else { continue };
+                if ctrl.status == 3 {
+                    let gifts = state.live.lock().unwrap().gift_count;
+                    state.push_event(FmsEvent::new("system", "主播已下播，本场结束"));
+                    state.mark_live_stopped();
+                    announce_close(state, gifts);
+                }
+            }
             _ => {}
         }
     }
@@ -435,4 +492,25 @@ fn user_labels(user: &Option<User>) -> (String, String) {
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| viewer_id.clone());
     (viewer_id, display_name)
+}
+
+/// 「1.2万」「3456」「12.3w」这类展示串转成数字。解析不出来就返回 0，宁可不动在线数。
+fn parse_pop(text: &str) -> u64 {
+    let t = text.trim().replace(',', "");
+    if t.is_empty() {
+        return 0;
+    }
+    let (num, scale) = if let Some(rest) = t.strip_suffix('万') {
+        (rest, 10_000f64)
+    } else if let Some(rest) = t.strip_suffix('w').or_else(|| t.strip_suffix('W')) {
+        (rest, 10_000f64)
+    } else if let Some(rest) = t.strip_suffix('亿') {
+        (rest, 100_000_000f64)
+    } else {
+        (t.as_str(), 1f64)
+    };
+    match num.trim().parse::<f64>() {
+        Ok(v) if v >= 0.0 => (v * scale) as u64,
+        _ => 0,
+    }
 }

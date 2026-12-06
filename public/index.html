@@ -289,6 +289,8 @@
   .card-gift .card-head h2::before { background: var(--gold); box-shadow: 0 0 10px rgba(255, 194, 75, .55); }
   .card-head .hint { margin-left: auto; }
   .hint { font-size: 11px; color: var(--dim); letter-spacing: .02em; }
+  .dy-status { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 12px; color: var(--dim); }
+  .dy-status b { color: var(--text); font-family: var(--num); font-weight: 600; }
   .hint.mt { margin-top: 8px; }
   .mini-tabs { display: flex; gap: 4px; margin-left: 6px; }
   .mini-tab {
@@ -718,7 +720,7 @@
             <div class="stats">
               <div class="stat">
                 <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
-                <div><div class="k">观众</div><div class="v" id="statViewers">0</div><div class="stat-note">在场观众</div></div>
+                <div><div class="k">观众</div><div class="v" id="statViewers">0</div><div class="stat-note" id="statViewersNote">在场观众</div></div>
               </div>
               <div class="stat">
                 <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h10l-1.6 3.2L15 10H5"/></svg></span>
@@ -1128,12 +1130,17 @@
             <div class="card-head"><h2>抖音直播间</h2></div>
             <label>直播间链接 / 短号</label>
             <input id="roomId" placeholder="直播间链接或短号，如 62709550908" />
+            <label class="mt">登录 Cookie（可选）</label>
+            <textarea id="douyinCookie" placeholder="把浏览器里 douyin.com 的 Cookie 整行粘进来；留空就用匿名身份连"></textarea>
+            <div class="hint">匿名身份能收到弹幕、礼物、点赞，但拿不到在线人数和进场欢迎。Cookie 只写进本机 config.json，不往外发。</div>
+            <label class="mt">自定义网关（可选）</label>
+            <input id="douyinHost" placeholder="留空自动挑一个，如 webcast100-ws-web-lf.douyin.com" />
             <div class="row mt">
               <button class="btn primary grow" id="startDouyin">连接</button>
               <button class="btn" id="stopDouyin">断开</button>
             </div>
-            <div class="dy-status">状态：<b id="douyinStatus">未连接</b></div>
-            <div class="hint mt">真实弹幕只在「设置礼物」里配置过的礼物才会触发动作</div>
+            <div class="dy-status">状态：<b id="douyinStatus">未连接</b>　在线 <b id="douyinOnline">0</b></div>
+            <div class="hint mt">真实弹幕只在「设置礼物」里配置过的礼物才会触发动作。连上以后房间号、网关、Cookie 会自动保存。</div>
           </div>
 
           <div class="card tab-card hidden" data-card-panel="likeReward">
@@ -1325,6 +1332,18 @@ function renderConn(state) {
   document.getElementById('connText').textContent = state.connected ? '游戏已连接' : '游戏未连接';
   const dy = state.douyin;
   document.getElementById('douyinStatus').textContent = dy?.running ? '已连接直播间' : '未连接';
+  document.getElementById('douyinOnline').textContent = String(Number(state.online || 0));
+  // 已保存的 Cookie 不回显明文，只用占位提示告诉主播「那串还在」
+  const cookieBox = document.getElementById('douyinCookie');
+  if (cookieBox && !cookieBox.value.trim()) {
+    cookieBox.placeholder = dy?.hasCookie
+      ? '已保存登录 Cookie（留空继续用它，想换就整行覆盖）'
+      : '把浏览器里 douyin.com 的 Cookie 整行粘进来；留空就用匿名身份连';
+  }
+  const hostBox = document.getElementById('douyinHost');
+  if (hostBox && !hostBox.value && dy?.host) hostBox.placeholder = `已保存：${dy.host}`;
+  const roomBox = document.getElementById('roomId');
+  if (roomBox && !roomBox.value && dy?.roomId) roomBox.value = dy.roomId;
   const total = state.likes?.total;
   document.getElementById('likeTotal').textContent = typeof total === 'number' ? `累计 ${total}` : '';
 
@@ -1352,7 +1371,13 @@ function renderVersion(state) {
 }
 
 function renderStats(state) {
-  document.getElementById('statViewers').textContent = String((state.memberships || []).length);
+  // 在线人数优先用抖音推的真实数字；匿名连接拿不到时退回「已加入势力的观众数」
+  const joined = (state.memberships || []).length;
+  const online = Number(state.online || 0);
+  document.getElementById('statViewers').textContent = String(online > 0 ? online : joined);
+  const note = document.getElementById('statViewersNote');
+  if (note) note.textContent = online > 0 ? '当前在线' : '在场观众';
+  document.getElementById('sbViewers').textContent = String(online > 0 ? online : joined);
   document.getElementById('statNations').textContent = String((state.viewerStats || []).length);
   document.getElementById('statLikes').textContent = String(state.likes?.total ?? 0);
   const pending = state.queue?.pending || 0;
@@ -2197,8 +2222,19 @@ document.getElementById('restartGame').onclick = () => {
 document.getElementById('startDouyin').onclick = async () => {
   const roomId = document.getElementById('roomId').value.trim();
   if (!roomId) return;
-  const data = await tauriInvoke('api_douyin_start', { roomId });
-  if (!data.ok) alert(data.error || '连接失败');
+  const cookie = document.getElementById('douyinCookie').value.trim();
+  const host = document.getElementById('douyinHost').value.trim();
+  const btn = document.getElementById('startDouyin');
+  btn.disabled = true;
+  btn.textContent = '连接中…';
+  try {
+    const data = await tauriInvoke('api_douyin_start', { roomId, cookie: cookie || null, host: host || null });
+    if (!data.ok) alert(data.error || '连接失败');
+    else document.getElementById('douyinCookie').value = '';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '连接';
+  }
   loadState();
 };
 document.getElementById('stopDouyin').onclick = async () => {
