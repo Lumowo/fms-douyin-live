@@ -346,6 +346,7 @@ fn is_visible_action(action: &str) -> bool {
             | "annex"
             | "civilWar"
             | "inciteRebellion"
+            | "appointLeader"
     )
 }
 
@@ -402,6 +403,20 @@ pub async fn execute_gift(
     };
     let intent = catalog::intent(&action);
 
+    // 拦第一道：改地图结构的动作（吞并/独立/内战）只给主播手动用。
+    // 一个刷屏号能靠礼物把整局版图搞烂，所以礼物链路直接不认这几个。
+    if !from_test && !catalog::audience_allowed(&action) {
+        let message = format!("{name} 想{intent}，但这个操作不对观众开放");
+        state.push_event(
+            FmsEvent::new(kind, message.clone())
+                .with_viewer(name)
+                .with_gift_id(&payload.gift_id)
+                .with_ok(false)
+                .with_ignored(),
+        );
+        return json!({ "ok": false, "ignored": true, "error": message });
+    }
+
     let Some(member) = state.membership.lock().unwrap().get(viewer) else {
         let message = format!("{name} 想{intent}，但还没有加入势力");
         state.push_event(
@@ -451,9 +466,39 @@ pub async fn execute_gift(
         state.remember_event(&payload.event_id);
     }
 
+    // 拦第二道：附庸国。游戏里附庸只能做贸易、废贸易、放附庸，
+    // 其余外交动作一律 `VassalNeedIndependence`；与其让礼物打空，不如当场讲明白。
+    const VASSAL_BLOCKED: [&str; 7] = [
+        "declareWar",
+        "alliance",
+        "vassalize",
+        "annex",
+        "ceasefire",
+        "civilWar",
+        "exitAlliance",
+    ];
+    if !from_test && VASSAL_BLOCKED.contains(&action.as_str()) {
+        if let Some(overlord_id) = state.game.overlord_of(member.nation_id).await {
+            let lord = state.game.nation_label(overlord_id).await;
+            let message = format!(
+                "{name} 想{intent}，但「{}」是「{lord}」的附庸，只能先独立，或做贸易、放附庸",
+                member.nation_name
+            );
+            state.push_event(
+                FmsEvent::new(kind, message.clone())
+                    .with_viewer(name)
+                    .with_gift_id(&payload.gift_id)
+                    .with_ok(false)
+                    .with_ignored(),
+            );
+            return json!({ "ok": false, "ignored": true, "vassalBlocked": true, "error": message });
+        }
+    }
+
     let opts = ExecOpts {
         count: config.army_count(),
         unit_key: config.army.unit_key.clone(),
+        amount: 0.0,
     };
 
     // 配额闸门：「每分钟几次」「这个势力刚被操作过没有」「单次数量上限」
@@ -612,6 +657,42 @@ pub async fn execute_gift(
                 change_text = format!("让「{target}」爆发内战");
                 format!("{name} 让「{}」的邻国「{target}」爆发内战", member.nation_name)
             }
+            "appointLeader" => {
+                let who = result.get("leaderName").and_then(|v| v.as_str()).unwrap_or_default();
+                let age = result.get("age").and_then(|v| v.as_u64()).unwrap_or(0);
+                change_text = format!("新首领「{who}」{age} 岁上任");
+                format!("{name} 把「{}」的当家人换成了「{who}」（{age} 岁）", member.nation_name)
+            }
+            "nationGold" => {
+                let amount = result.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let gained = result.get("gained").and_then(|v| v.as_f64());
+                let before = result.get("before").and_then(|v| v.as_f64());
+                let after = result.get("after").and_then(|v| v.as_f64());
+                change_text = format!("国库 +{}", fmt1(gained.unwrap_or(amount)));
+                match (before, after) {
+                    (Some(b), Some(a)) => format!(
+                        "{name} 给「{}」国库注资 {} 金币（{} → {}）",
+                        member.nation_name,
+                        fmt1(amount),
+                        fmt1(b),
+                        fmt1(a)
+                    ),
+                    _ => format!("{name} 给「{}」国库注资 {} 金币", member.nation_name, fmt1(amount)),
+                }
+            }
+            "goldRaid" => {
+                let from = result.get("fromName").and_then(|v| v.as_str()).unwrap_or("对手");
+                let amount = result.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let gained = result.get("gained").and_then(|v| v.as_f64()).unwrap_or(amount);
+                let at_war = result.get("atWar") == Some(&Value::Bool(true));
+                let how = if at_war { "交战对手" } else { "最富邻邦" };
+                change_text = format!("从「{from}」抢走 {}", fmt1(gained));
+                format!(
+                    "{name} 让「{}」从{how}「{from}」国库抢走 {} 金币",
+                    member.nation_name,
+                    fmt1(gained)
+                )
+            }
             other => format!("{name} 触发 {other}"),
         }
     };
@@ -752,6 +833,7 @@ async fn like_reward(
     let opts = ExecOpts {
         count: army,
         unit_key: config.army.unit_key.clone(),
+        amount: 0.0,
     };
     let result = state.game.execute("placeArmy", member.nation_id, &opts).await;
     if result.get("ok") != Some(&Value::Bool(true)) {

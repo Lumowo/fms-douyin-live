@@ -401,6 +401,8 @@ pub async fn api_gifts(state: State<'_, std::sync::Arc<AppState>>) -> Result<Val
     Ok(json!({
         "rules": config.gift_rules,
         "actions": actions::actions_map(),
+        "audienceActions": actions::audience_map(),
+        "hostOnly": actions::HOST_ONLY,
         "actionDetails": actions::details_map(),
         "names": names,
         "seen": seen,

@@ -4,6 +4,8 @@
 //! 实测结论：
 //!
 //! - 只有 `host.getCamera()` / `host.setCamera({x,y,scale})` 是稳定可用的；
+//! - **`setCamera` 的 x/y 是屏幕平移量，不是世界坐标**（详见 `pan_to` 的注释，这是
+//!   「点了定位地图却一片空白」的根因）；
 //! - `host.setCameraFollow(target)` **只认 `kind: 'army' | 'navy'`**，其他 kind 会被
 //!   `_tickCameraFollow` 直接当成「取消跟随」，所以势力/省份不能走跟随；
 //! - 势力质心在渲染帧里：`getRenderFrame().nations`（Map）每项的 `center: [x, y]`；
@@ -54,6 +56,13 @@ async fn follow_moving(bridge: &CdpBridge, kind: &str, id: u64) -> Result<Value,
 }
 
 /// 把镜头挪到某个世界坐标（`setCamera` 是平移，不是跟随）。
+///
+/// **坑（2026-12 实测）**：`setCamera({x, y})` 里的 `x/y` 是「地图容器在屏幕上的平移量」，
+/// 不是世界坐标。直接把质心塞进去，等于把整张地图推到屏幕外 —— 画面变成一片空白米色底，
+/// 而 `getCamera()` 还会精确回读你传的值，极具迷惑性。
+///
+/// 正确换算（抄自游戏自己的 `_focusPoint`）：
+/// `camX = 视口中心X − 世界X × scale`，其中视口要扣掉 `host.viewInset`（底部菜单栏等遮挡）。
 async fn pan_to(bridge: &CdpBridge, x: f64, y: f64, scale: f64, label: &str) -> Result<Value, String> {
     let script = format!(
         r#"(() => {{
@@ -61,9 +70,17 @@ async fn pan_to(bridge: &CdpBridge, x: f64, y: f64, scale: f64, label: &str) -> 
     const h = window.host;
     if (typeof h.setCamera !== 'function') return {{ ok: false, error: '没有 setCamera' }};
     if (typeof h.setCameraFollow === 'function') h.setCameraFollow(null);
-    h.setCamera({{ x: {x}, y: {y}, scale: {scale} }});
+    const size = (h.driver && h.driver.getScreenSize && h.driver.getScreenSize()) || null;
+    const inset = h.viewInset || {{}};
+    const left = Math.max(0, inset.left || 0), right = Math.max(0, inset.right || 0);
+    const top = Math.max(0, inset.top || 0), bottom = Math.max(0, inset.bottom || 0);
+    const sw = (size && size.width) || 1920, sh = (size && size.height) || 1080;
+    const vw = Math.max(1, sw - left - right), vh = Math.max(1, sh - top - bottom);
+    const cx = left + vw / 2, cy = top + vh / 2;
+    const s = {scale};
+    h.setCamera({{ x: cx - ({x}) * s, y: cy - ({y}) * s, scale: s }});
     const cam = h.getCamera ? h.getCamera() : null;
-    return {{ ok: true, value: {{ how: 'pan', label: "{label}", target: [{x}, {y}], scale: {scale}, camera: cam }} }};
+    return {{ ok: true, value: {{ how: 'pan', label: "{label}", world: [{x}, {y}], screen: [sw, sh], viewport: [vw, vh], scale: s, camera: cam }} }};
   }} catch (e) {{ return {{ ok: false, error: String((e && e.message) || e) }}; }}
 }})()"#
     );

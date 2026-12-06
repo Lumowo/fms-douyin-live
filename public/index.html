@@ -1637,10 +1637,13 @@ async function loadGifts() {
   }
   giftActions = data.actions || {};
   giftActionDetails = data.actionDetails || {};
+  // 礼物下拉只列对观众开放的动作；吞并/独立/内战留给主播手动测试按钮
+  const audienceActions = data.audienceActions || giftActions;
+  const hostOnlySet = new Set(data.hostOnly || []);
 
   const select = document.getElementById('newGiftAction');
   if (!select.options.length) {
-    for (const [key, label] of Object.entries(giftActions)) {
+    for (const [key, label] of Object.entries(audienceActions)) {
       const opt = document.createElement('option');
       opt.value = key;
       opt.textContent = label;
@@ -1661,7 +1664,7 @@ async function loadGifts() {
       const name = document.createElement('td');
       name.innerHTML = `<span class="gift-id">${escapeHtml(giftId)}</span>`;
       const act = document.createElement('td');
-      act.textContent = giftActions[action] || action;
+      act.textContent = (giftActions[action] || action) + (hostOnlySet.has(action) ? '（仅主播，观众不触发）' : '');
       act.title = giftActionDetails[action] || '';
       const ops = document.createElement('td');
       ops.style.textAlign = 'right';

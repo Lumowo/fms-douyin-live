@@ -58,24 +58,36 @@ host.setCameraFollow({kind:'army', id})   // 只认 army / navy
 host.setCameraFollow(null)                // 解除跟随
 ```
 
-势力 / 省份没有跟随能力，坐标要自己取：
+势力 / 省份没有跟随能力，坐标要自己取，**但不能把质心直接当 `x/y` 传**：
 
 ```js
-// 势力质心：渲染帧的 nations 是 Map，每项自带 center
-const f = host.getRenderFrame();
-const n = f.nations.get(nationId);          // {id, name, color, center:[x,y], provinceIds, allyIds, vassalIds, overlordId, cultureName}
+// ⚠️ 错误写法：地图会被推到屏幕外，画面变成一片空白米色，而 getCamera() 还会原样回读
 host.setCamera({ x: n.center[0], y: n.center[1], scale: 1.05 });
+
+// ✅ 正确写法：x/y 是「地图容器在屏幕上的平移量」，不是世界坐标
+const size = host.driver.getScreenSize();          // {width: 1920, height: 1079}
+const inset = host.viewInset || {};                // {top:0, right:0, bottom:48.62, left:0}（底部菜单栏）
+const vw = size.width - (inset.left||0) - (inset.right||0);
+const vh = size.height - (inset.top||0) - (inset.bottom||0);
+const cx = (inset.left||0) + vw / 2, cy = (inset.top||0) + vh / 2;
+const f = host.getRenderFrame();
+const n = f.nations.get(nationId);                 // 势力质心：nations 是 Map，每项自带 center
+host.setCamera({ x: cx - n.center[0] * s, y: cy - n.center[1] * s, scale: s });
 
 // 省份质心：只在标注布局的上下文里
 const p = host._nationLabelLayout.ctx.provinces[provinceId];
-host.setCamera({ x: p.center[0], y: p.center[1], scale: 1.6 });
+host.setCamera({ x: cx - p.center[0] * s, y: cy - p.center[1] * s, scale: s });
 ```
+
+依据是游戏自己的 `Inspector._focusPoint()`（`index-*.js` 223953 行）就是这么换算的。缩放也别乱取：
+游戏用 `fit = min(vw/4800, vh/2698) * 0.9`（≈0.343）再 `× 3`，约等于 **1.03**，所以势力 1.05、
+省份 1.6 是对的，错的一直是 `x/y`。
 
 `nationLabelCenter(nationId)` 也能给势力坐标，但要求 `mapViewId === 'political'` 且标注已排好，
 所以只当兜底。
 
-**实测对齐**：设 `{x:2615.95, y:1691.80, scale:1.05}` 后 `getCamera()` 原值返回；
-省份 168「索利科夫」同理，`{x:2990.93, y:1617.93, scale:1.6}` 精确命中。
+**排查记录**：这个错很隐蔽——`getCamera()` 会精确回读你传的任何值，看起来"链路全通"；
+真正的判据是截图，画面整片米色（= 只剩羊皮纸底图）就说明地图被平移出屏了。
 
 ---
 
@@ -183,3 +195,45 @@ const sel = await host.sim.query('mapSelection', { provinceId: 168 });
 - `inspector` 的正确参数形状：现在绕开了，如果以后要看战争进度条得补测
 - 军队跟随的实际平滑度：设了 follow 后镜头会动，但 `cameraFollow` 是私有字段，读不到跟随状态，只能看画面
 - `mapSelection` 的 `province` 条目（传 `provinceId` 且被视为省份而非势力时）字段没逐个核对
+
+---
+
+## 9. 动作层：19 个动作与两道闸门（2026-12-06 补测）
+
+### 9.1 新接的三个动作
+
+| 动作 key | 用到的通道 | 实测结果 |
+|---|---|---|
+| `appointLeader` | `sim.query('leaderCandidates',{nationId})` → `editor.editObject({type:'nation_action', action:'appoint-leader', characterId})` | 成功：莱奥斯首领「维托里奥 卡鲁索」→「维尔纳 贝克」，`changed:true`，`leaderCandidates.leaderId` 同步变成 3464 |
+| `nationGold` | `sim.dispatch([{type:'nation_gold_delta', nationId, amount}])` | 成功：国库 −21736 → −20936（+800） |
+| `goldRaid` | `sim.dispatch([{type:'nation_gold_transfer', fromNationId, toNationId, amount, reason}])` | 成功：松德高 54929 → 54129，本国 +800 |
+
+**关键坑：金库类 intent 不能用 `editor.editObject`。** 直接调会抛
+`当前宿主没有对象编辑命令通路`——`editObject` 只放行编辑器作用域内的 intent，
+`nation_gold_delta` / `nation_gold_transfer` 必须走 `sim.dispatch`。
+
+**另一个坑：`sim.dispatch` 对金库 intent 返回 `[null]`**（handler 没有返回值），
+所以「成功与否」不能看返回值，得用 `sim.query('inspector', {})` 读
+`nations[].gold` 做前后对比。`inspector` 每行形如
+`{id, name, color, provinces, population, gold, destiny, armies, strength, blank}`。
+
+### 9.2 附庸的真实限制（`VassalNeedIndependence`）
+
+源码 `executeNationAction` 里：带目标的动作只有 `trade-agreement` / `cancel-trade` /
+`release-vassal` 对附庸放行，另外 `exit-alliance` 单独拦。落到我们的动作 key 上，
+附庸国**打不动**的是这 7 个：
+
+`declareWar`、`alliance`、`vassalize`、`annex`、`ceasefire`、`civilWar`、`exitAlliance`
+
+其余（增兵、扩张、反腐、煽动叛乱、换首领、注资、掠夺、贸易、废贸易、放附庸、解散同盟）
+不受附庸身份影响。当前存档实测有 4 个附庸：卡恩堡→莱奥斯、伊夫雷亚→莱奥斯、
+菲尼克西亚→莱奥斯、斯科皮奥斯→42。
+
+礼物链路上已经在执行前查 `overlordId`（渲染帧字段），是附庸就当场拒绝并说明，
+不再让它打到游戏里失败。
+
+### 9.3 观众可见范围
+
+`annex` / `independence` / `civilWar` 三个会永久改地图结构（灭国 / 独立 / 裂国），
+定为**仅主播**：`catalog::audience_allowed()` 在礼物链路上直接拦，
+前端礼物下拉用 `api_gifts.audienceActions`（不含这三个），主播手动测试按钮仍可全量调用。

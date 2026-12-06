@@ -33,6 +33,9 @@ pub fn key_of(action: &str) -> &'static str {
         "dissolveAlliance" => "dissolveAlliance",
         "releaseVassal" => "releaseVassal",
         "independence" => "independence",
+        "appointLeader" => "appointLeader",
+        "nationGold" => "gold",
+        "goldRaid" => "goldRaid",
         "join" => "join",
         "likeBonus" => "likeBonus",
         _ => "misc",
@@ -111,6 +114,13 @@ impl Rules {
         limits.insert("vassalize".to_string(), ActionLimit::new(1, 180, 1));
         limits.insert("annex".to_string(), ActionLimit::new(1, 300, 1));
         limits.insert("civilWar".to_string(), ActionLimit::new(1, 300, 1));
+
+        // 换人：一次直播别把家族换散架
+        limits.insert("appointLeader".to_string(), ActionLimit::new(1, 120, 1));
+
+        // 钱：单次上限压住，防止一笔把一局的经济搞崩
+        limits.insert("gold".to_string(), ActionLimit::new(8, 0, 5));
+        limits.insert("goldRaid".to_string(), ActionLimit::new(1, 180, 1));
 
         Self {
             limits: Mutex::new(limits),

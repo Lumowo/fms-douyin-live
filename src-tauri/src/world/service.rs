@@ -25,11 +25,16 @@ pub struct Nation {
     pub is_wasteland: bool,
 }
 
+/// 注资 / 掠夺的默认金额（没收配置时用这个数）
+const DEFAULT_GOLD: f64 = 800.0;
+
 /// 动作调用可选项
 #[derive(Debug, Clone, Default)]
 pub struct ExecOpts {
     pub count: f64,
     pub unit_key: String,
+    /// 金额类动作（注资/掠夺）的数量，0 表示用默认值
+    pub amount: f64,
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -298,6 +303,81 @@ const JS_EXPAND: &str = r#"(async () => {
 // 服务
 // ═══════════════════════════════════════════════════════════════
 
+/// 换首领：读候选人，按四维总分挑最高的一个任命。
+/// `appoint-leader` 要求传 `characterId`，游戏只接受候选列表里的人，所以必须先查。
+const JS_APPOINT_LEADER: &str = r#"(async () => {
+  try {
+    __NOTICE_FN__
+    const host = window.host; const nationId = __NATION_ID__;
+    const q = await host.sim.query('leaderCandidates', { nationId });
+    if (!q || !q.families) return { ok: false, error: '找不到该势力' };
+    const all = [];
+    for (const fam of q.families) for (const c of (fam.candidates || [])) all.push(c);
+    const pool = all.filter((c) => !c.isLeader && Number.isInteger(c.id));
+    if (!pool.length) return { ok: false, error: '没有可以接任的人选（只剩现任首领）' };
+    const score = (c) => (c.charisma || 0) + (c.military || 0) + (c.diplomacy || 0) + (c.administration || 0);
+    pool.sort((a, b) => score(b) - score(a));
+    let notice = '';
+    for (const c of pool.slice(0, 3)) {
+      const r = await host.editor.editObject({ type: 'nation_action', action: 'appoint-leader', nationId, characterId: c.id });
+      if (r && r.changed) return { ok: true, value: { leaderId: c.id, leaderName: c.name, age: c.age, score: score(c) } };
+      notice = noticeText(r && r.notice) || notice;
+    }
+    return { ok: false, error: notice || '游戏没有接受这次任命' };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+})()"#;
+
+/// 注资：直接走 `nation_gold_delta`，不等月结算。
+///
+/// 注意通道：金库类 intent **不在** `editor.editObject` 的白名单里（会报
+/// 「当前宿主没有对象编辑命令通路」），必须走 `sim.dispatch`。
+/// dispatch 对这类 intent 返回 `[null]`，所以效果要用 `inspector.gold` 前后对比确认。
+const JS_NATION_GOLD: &str = r#"(async () => {
+  try {
+    const host = window.host; const nationId = __NATION_ID__; const amount = __AMOUNT__;
+    const goldOf = async () => {
+      try {
+        const insp = await host.sim.query('inspector', {});
+        const row = ((insp && insp.nations) || []).find((n) => n.id === nationId);
+        return row ? Number(row.gold) : null;
+      } catch (e) { return null; }
+    };
+    const before = await goldOf();
+    await host.sim.dispatch([{ type: 'nation_gold_delta', nationId, amount }]);
+    const after = await goldOf();
+    return { ok: true, value: { amount, before, after, gained: before != null && after != null ? after - before : null } };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+})()"#;
+
+/// 掠夺：从对手国库转账过来。优先打正在交战的，没有交战就挑版图最大的。
+const JS_GOLD_RAID: &str = r#"(async () => {
+  try {
+    const host = window.host; const nationId = __NATION_ID__; const amount = __AMOUNT__;
+    const frame = host.getRenderFrame ? host.getRenderFrame() : null;
+    if (!frame || !frame.nations) return { ok: false, error: '渲染帧不可用' };
+    const list = frame.nations instanceof Map ? [...frame.nations.values()] : Object.values(frame.nations);
+    const others = list.filter((n) => n && n.id !== nationId && n.active !== false && !n.isBlankState && !n.isWasteland && (n.provinceIds || []).length > 0);
+    if (!others.length) return { ok: false, error: '没有可以掠夺的对手' };
+    const atWar = typeof frame.isAtWar === 'function' ? others.filter((n) => frame.isAtWar(nationId, n.id)) : [];
+    const pool = atWar.length ? atWar : others.slice().sort((a, b) => (b.provinceIds || []).length - (a.provinceIds || []).length);
+    const target = pool[0];
+    const goldOf = async () => {
+      try {
+        const insp = await host.sim.query('inspector', {});
+        const rows = (insp && insp.nations) || [];
+        const mine = rows.find((n) => n.id === nationId);
+        const theirs = rows.find((n) => n.id === target.id);
+        return { mine: mine ? Number(mine.gold) : null, theirs: theirs ? Number(theirs.gold) : null };
+      } catch (e) { return { mine: null, theirs: null }; }
+    };
+    const before = await goldOf();
+    await host.sim.dispatch([{ type: 'nation_gold_transfer', fromNationId: target.id, toNationId: nationId, amount, reason: 'live-gold-raid' }]);
+    const after = await goldOf();
+    const gained = before.mine != null && after.mine != null ? after.mine - before.mine : null;
+    return { ok: true, value: { fromId: target.id, fromName: target.name || '', amount, atWar: atWar.length > 0, gained, theirBefore: before.theirs, theirAfter: after.theirs } };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+})()"#;
+
 fn ok(extra: Value) -> Value {
     let mut map = Map::new();
     map.insert("ok".into(), Value::Bool(true));
@@ -392,6 +472,27 @@ impl GameService {
         Some(self.list_nations(force).await.ok()?.iter().any(|n| n.id == id))
     }
 
+    /// 该势力的宗主国 id；不是附庸返回 `None`。
+    ///
+    /// 游戏对附庸卡得很死：`VassalNeedIndependence` 会挡掉宣战/结盟/收附庸/吞并/停战/内战/
+    /// 退出同盟，只留贸易、废贸易、放附庸。所以触发前先问一句，别让礼物白打水漂。
+    pub async fn overlord_of(&self, id: u64) -> Option<u64> {
+        let script = format!(
+            r#"(() => {{
+  try {{
+    const f = window.host.getRenderFrame && window.host.getRenderFrame();
+    if (!f || !f.nations) return {{ ok: true, value: null }};
+    const n = f.nations instanceof Map ? f.nations.get({id}) : f.nations[{id}];
+    return {{ ok: true, value: n && n.overlordId != null ? n.overlordId : null }};
+  }} catch (e) {{ return {{ ok: false, error: String((e && e.message) || e) }}; }}
+}})()"#
+        );
+        match self.run_timeout(script, Duration::from_secs(4)).await {
+            Ok(v) => v.as_u64(),
+            Err(_) => None,
+        }
+    }
+
     pub async fn wars_for(&self, id: u64) -> Vec<Value> {
         match self.run(JS_WARS.replace("__NATION_ID__", &id.to_string())).await {
             Ok(Value::Array(wars)) => wars,
@@ -437,6 +538,19 @@ impl GameService {
             "inciteRebellion" => self.neighbor_self(nation_id, "incite-rebellion", "煽动邻国叛乱失败").await,
             "civilWar" => self.neighbor_self(nation_id, "civil-war", "让邻国爆发内战失败").await,
             "expand" => self.wrap(JS_EXPAND.replace("__NATION_ID__", &nid).replace("__NOTICE_FN__", NOTICE_FN), "扩张失败").await,
+            "appointLeader" => self
+                .wrap(JS_APPOINT_LEADER.replace("__NATION_ID__", &nid).replace("__NOTICE_FN__", NOTICE_FN), "任命首领失败")
+                .await,
+            "nationGold" => {
+                let amount = if opts.amount > 0.0 { opts.amount } else { DEFAULT_GOLD };
+                let expr = JS_NATION_GOLD.replace("__NATION_ID__", &nid).replace("__AMOUNT__", &num(amount));
+                self.wrap(expr, "注资失败").await
+            }
+            "goldRaid" => {
+                let amount = if opts.amount > 0.0 { opts.amount } else { DEFAULT_GOLD };
+                let expr = JS_GOLD_RAID.replace("__NATION_ID__", &nid).replace("__AMOUNT__", &num(amount));
+                self.wrap(expr, "掠夺失败").await
+            }
             other => json!({ "ok": false, "error": format!("未知动作：{other}") }),
         }
     }
