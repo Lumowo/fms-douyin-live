@@ -209,6 +209,13 @@
     display: flex; justify-content: space-between; gap: 8px;
     white-space: nowrap; overflow: hidden;
   }
+  .foot .lk {
+    border: 0; background: transparent; padding: 0; margin: 0;
+    font-family: inherit; font-size: 9.5px; letter-spacing: .02em;
+    color: #7A4A1E; cursor: pointer; text-decoration: underline dotted;
+    text-underline-offset: 2px;
+  }
+  .foot .lk:hover { color: #A8352A; }
 
   .resize-corner {
     position: absolute; right: 1px; bottom: 1px; width: 16px; height: 16px;
@@ -239,7 +246,7 @@
 
   <div class="foot">
     <span>按省份数排序</span>
-    <span>点势力 · 看详情</span>
+    <button class="lk" id="viewWorldBoard" title="镜头拉回整张地图">看全图 ↺</button>
   </div>
 
   <div class="resize-corner" data-resize="southEast" title="拖动调整大小">◢</div>
@@ -561,6 +568,14 @@ document.querySelectorAll('[data-resize]').forEach((handle) => {
 });
 
 document.getElementById('closeBoard').onclick = () => invoke('board_close');
+  // 点过某个势力之后，镜头会停在那边，这里一键拉回整张地图
+  const worldBtn = document.getElementById('viewWorldBoard');
+  if (worldBtn) {
+    worldBtn.onclick = (event) => {
+      event.stopPropagation();
+      invoke('api_camera', { kind: 'world', id: 0 }).catch(() => {});
+    };
+  }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') invoke('board_close');
 });

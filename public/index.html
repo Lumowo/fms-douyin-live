@@ -651,6 +651,134 @@
   .narrator-bubble[data-tone="epic"] { border-left-color: var(--gold); border-color: rgba(255, 194, 75, .3); }
   .narrator-bubble[data-tone="epic"] .nb-title { color: var(--gold); }
 
+  /* ============================================================
+     白天主题：同一套结构，换成浅底深字
+     只覆盖颜色，不动布局；切到白天不会跳版
+     ============================================================ */
+  html[data-theme="light"] {
+    --bg: #EDF1F6;
+    --panel: #FFFFFF;
+    --panel-2: #F4F7FB;
+    --line: rgba(16, 32, 52, .10);
+    --line-2: rgba(16, 32, 52, .17);
+    --text: #121A24;
+    --text-2: #3C4A5B;
+    --dim: #64748A;
+    --muted: #8B99AC;
+    --cyan: #0B8FA1;
+    --gold: #A96B08;
+    --pink: #C2275C;
+    --green: #0E8560;
+    --violet: #5646C9;
+    --orange: #B45F0D;
+    --red: #CC3244;
+  }
+  html[data-theme="light"] body::before {
+    background:
+      radial-gradient(900px 520px at 8% -10%, rgba(11, 143, 161, .10), transparent 62%),
+      radial-gradient(760px 460px at 92% 4%, rgba(86, 70, 201, .09), transparent 60%),
+      radial-gradient(820px 500px at 50% 110%, rgba(194, 39, 92, .07), transparent 62%);
+  }
+  html[data-theme="light"] body::after {
+    opacity: .8;
+    background-image:
+      linear-gradient(rgba(16, 32, 52, .035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(16, 32, 52, .035) 1px, transparent 1px);
+  }
+  html[data-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(16, 32, 52, .16); }
+  html[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(16, 32, 52, .26); }
+  html[data-theme="light"] .rail { background: linear-gradient(180deg, #FFFFFF, #F7F9FC 60%, #EEF2F8); }
+  html[data-theme="light"] .nav-item:hover { background: rgba(16, 32, 52, .05); }
+  html[data-theme="light"] .nav-item.active { background: linear-gradient(90deg, rgba(11, 143, 161, .14), transparent); }
+  html[data-theme="light"] .topbar { border-bottom-color: var(--line); }
+  html[data-theme="light"] .btn { background: rgba(16, 32, 52, .045); }
+  html[data-theme="light"] .btn:hover { background: rgba(16, 32, 52, .09); border-color: rgba(16, 32, 52, .24); }
+  html[data-theme="light"] .btn.primary {
+    color: #04222A;
+    background: linear-gradient(160deg, #59E7F3, #21C3D4);
+    box-shadow: 0 6px 16px rgba(11, 143, 161, .22);
+  }
+  html[data-theme="light"] .win-controls button:hover { background: rgba(16, 32, 52, .08); }
+  html[data-theme="light"] .offline {
+    background: rgba(204, 50, 68, .06);
+    border-color: rgba(204, 50, 68, .22);
+  }
+  html[data-theme="light"] .offline-text b { color: #A6202F; }
+  html[data-theme="light"] .hero {
+    border-color: rgba(14, 133, 96, .22);
+    background:
+      radial-gradient(420px 120px at 0% 50%, rgba(14, 133, 96, .10), transparent 70%),
+      linear-gradient(120deg, #FFFFFF, #F6FAF8 46%, #F1F7F4);
+    box-shadow: 0 10px 26px rgba(20, 34, 52, .10);
+  }
+  html[data-theme="light"] .hero-conn { color: #176F4F; }
+  html[data-theme="light"] .hero-ava { color: #FFFFFF; }
+  html[data-theme="light"] .stat { background: #FFFFFF; box-shadow: 0 1px 2px rgba(16, 32, 52, .05); }
+  html[data-theme="light"] .card {
+    background: #FFFFFF;
+    box-shadow: 0 10px 26px rgba(20, 34, 52, .09), inset 0 1px 0 #FFFFFF;
+  }
+  html[data-theme="light"] thead th { background: #F2F6FA; }
+  html[data-theme="light"] tbody td { border-bottom-color: rgba(16, 32, 52, .06); }
+  html[data-theme="light"] tbody tr:hover td { background: rgba(16, 32, 52, .03); }
+  html[data-theme="light"] .log .item:hover { background: rgba(16, 32, 52, .04); }
+  html[data-theme="light"] .log .item .k { background: rgba(16, 32, 52, .07); color: var(--text-2); }
+  html[data-theme="light"] .log .item.ok { border-left-color: rgba(11, 143, 161, .7); }
+  html[data-theme="light"] .log .item.ok .k { background: rgba(11, 143, 161, .12); color: #0A6B78; }
+  html[data-theme="light"] .log .item.change { border-left-color: rgba(86, 70, 201, .7); }
+  html[data-theme="light"] .log .item.change .k { background: rgba(86, 70, 201, .12); color: #4435B0; }
+  html[data-theme="light"] .log .item.bad { border-left-color: rgba(204, 50, 68, .8); background: rgba(204, 50, 68, .05); }
+  html[data-theme="light"] .log .item.bad .k { background: rgba(204, 50, 68, .12); color: #A6202F; }
+  html[data-theme="light"] .log .item.bad .m { color: #8E1B27; }
+  html[data-theme="light"] .log .item.sys { border-left-color: rgba(169, 107, 8, .65); }
+  html[data-theme="light"] .log .item.sys .k { background: rgba(169, 107, 8, .14); color: #7E5204; }
+  html[data-theme="light"] .log .item.test { border-left-color: rgba(180, 95, 13, .65); }
+  html[data-theme="light"] .log .item.test .k { background: rgba(180, 95, 13, .14); color: #8F4C08; }
+  html[data-theme="light"] .log .item.gift { border-left-color: rgba(194, 39, 92, .7); }
+  html[data-theme="light"] .log .item.gift .k { background: rgba(194, 39, 92, .12); color: #A61F4E; }
+  html[data-theme="light"] .mini-tab { background: rgba(16, 32, 52, .05); }
+  html[data-theme="light"] .mini-tab:hover { background: rgba(16, 32, 52, .09); }
+  html[data-theme="light"] .mini-tab.active {
+    background: rgba(11, 143, 161, .12); border-color: rgba(11, 143, 161, .34);
+  }
+  html[data-theme="light"] .card-tab { background: rgba(16, 32, 52, .05); }
+  html[data-theme="light"] .card-tab:hover { background: rgba(16, 32, 52, .09); }
+  html[data-theme="light"] .card-tab.active {
+    background: rgba(11, 143, 161, .12); border-color: rgba(11, 143, 161, .38);
+    box-shadow: 0 4px 14px rgba(11, 143, 161, .12);
+  }
+  html[data-theme="light"] input, html[data-theme="light"] select, html[data-theme="light"] textarea {
+    background: #FBFCFE;
+  }
+  html[data-theme="light"] input:focus, html[data-theme="light"] select:focus, html[data-theme="light"] textarea:focus {
+    border-color: rgba(11, 143, 161, .55); box-shadow: 0 0 0 3px rgba(11, 143, 161, .12);
+  }
+  html[data-theme="light"] .sub-block { border-top-color: rgba(16, 32, 52, .12); }
+  html[data-theme="light"] .chip { background: rgba(16, 32, 52, .045); }
+  html[data-theme="light"] .chip:hover { background: rgba(11, 143, 161, .1); }
+  html[data-theme="light"] .chip .n { background: rgba(16, 32, 52, .06); }
+  html[data-theme="light"] .seg { background: rgba(16, 32, 52, .05); }
+  html[data-theme="light"] .seg button.on {
+    background: rgba(194, 39, 92, .12); color: #A61F4E;
+    box-shadow: inset 0 0 0 1px rgba(194, 39, 92, .3);
+  }
+  html[data-theme="light"] .chg-hero {
+    background: linear-gradient(140deg, rgba(194, 39, 92, .09), rgba(194, 39, 92, .02) 62%, transparent);
+    border-color: rgba(194, 39, 92, .18);
+  }
+  html[data-theme="light"] .rk .dup { border-color: rgba(16, 32, 52, .16); }
+  html[data-theme="light"] .tl-tick i { background: #C7D3E1; box-shadow: 0 0 0 2px #FFFFFF; }
+  html[data-theme="light"] .tl-now { border-left-color: rgba(11, 143, 161, .55); }
+  html[data-theme="light"] #tlGrad stop { stop-color: #0B8FA1; }
+  html[data-theme="light"] #tlGrad stop:last-child { stop-color: #C2275C; }
+  html[data-theme="light"] #tlFill stop { stop-color: #0B8FA1; }
+  html[data-theme="light"] .narrator-bubble {
+    background: rgba(255, 255, 255, .97);
+    border-color: rgba(11, 143, 161, .26);
+    box-shadow: 0 16px 36px rgba(20, 34, 52, .16);
+  }
+  html[data-theme="light"] .nb-avatar { color: #FFFFFF; }
+
   @media (max-width: 1240px) {
     .dash { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "hero hero" "log rank" "time time"; }
     .col-right { grid-column: 1 / 3; flex-direction: row; }
@@ -663,6 +791,11 @@
     .hero { flex-wrap: wrap; }
   }
 </style>
+<script>
+  // 先定主题再渲染，避免白底闪一下黑
+  try { document.documentElement.dataset.theme = (localStorage.getItem('fms-theme') === 'light') ? 'light' : 'dark'; }
+  catch (e) { document.documentElement.dataset.theme = 'dark'; }
+</script>
 </head>
 <body>
 <div class="app">
@@ -700,9 +833,11 @@
       </div>
       <span class="spacer"></span>
       <div class="top-actions">
+        <button class="btn" id="themeToggle" title="切换白天 / 黑夜">☀ 白天</button>
         <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('overlay_open')">互动面板</a>
         <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('board_open')">势力盘</a>
         <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('gifts_open')">玩法与礼物</a>
+        <button class="btn" id="viewWorld" title="镜头拉回整张地图（手动推镜头之后用）">看全图</button>
         <button class="btn" id="reconnect">重连游戏</button>
         <div class="win-controls">
           <button id="winMin" title="最小化">—</button>
@@ -2224,6 +2359,19 @@ document.getElementById('reconnect').onclick = async () => {
   await tauriInvoke('api_reconnect');
   loadState();
 };
+// 看全图：把镜头拉回整张地图，防止手动推镜头后忘了回来
+document.getElementById('viewWorld').onclick = async () => {
+  const btn = document.getElementById('viewWorld');
+  btn.disabled = true;
+  try {
+    const data = await tauriInvoke('api_camera', { kind: 'world', id: 0 });
+    if (data && data.ok === false) alert(data.error || '回全图失败，确认游戏还连着');
+  } catch {
+    alert('回全图失败，确认游戏还连着');
+  } finally {
+    btn.disabled = false;
+  }
+};
 document.getElementById('launchGame').onclick = async () => {
   if (gameRunning) {
     await tauriInvoke('api_reconnect');
@@ -2642,6 +2790,26 @@ setupVotePanel();
     const heroConn = document.querySelector('.hero-conn');
     if (conn && heroConn) heroConn.textContent = conn.textContent.includes('已连接') ? '已连接游戏' : conn.textContent;
   }
+
+  // 白天 / 黑夜：只换配色，界面结构不动
+  const THEME_KEY = 'fms-theme';
+  function applyTheme(theme) {
+    const t = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    const btn = document.getElementById('themeToggle');
+    if (btn) {
+      btn.textContent = t === 'light' ? '☾ 黑夜' : '☀ 白天';
+      btn.title = t === 'light' ? '当前是白天，点一下换回黑夜' : '当前是黑夜，点一下换到白天';
+    }
+    try { localStorage.setItem(THEME_KEY, t); } catch {}
+  }
+  const themeBtn = document.getElementById('themeToggle');
+  if (themeBtn) {
+    themeBtn.onclick = () => {
+      applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    };
+  }
+  applyTheme(document.documentElement.dataset.theme || 'dark');
 
   setInterval(renderTimeline, 1000);
   setInterval(syncStatusbar, 1200);
