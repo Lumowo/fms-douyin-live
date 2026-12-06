@@ -373,9 +373,10 @@
   .rk:nth-child(1) .no { color: var(--gold); font-weight: 700; }
   .rk .dotc { width: 9px; height: 9px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); }
   .rk .nm {
-    font-size: 12.5px; color: var(--text); white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis;
+    display: flex; align-items: center; gap: 4px; min-width: 0;
+    font-size: 12.5px; color: var(--text);
   }
+  .rk .nm .nmt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .rk .num { font-family: var(--num); font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .rk .num em { font-style: normal; font-family: var(--num); font-size: 9.5px; color: var(--muted); margin-left: 6px; }
   .rk .bar {
@@ -444,7 +445,7 @@
     font-size: 14px; font-weight: 650; color: var(--text);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .chg-sub { margin-top: 2px; font-size: 10.5px; color: var(--dim); font-family: var(--num); }
+  .chg-sub { margin-top: 2px; font-size: 10.5px; color: var(--dim); font-family: var(--num); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chg-delta {
     flex: 0 0 auto; font-family: var(--num); font-size: 20px; font-weight: 700;
     color: var(--green); letter-spacing: .01em; font-variant-numeric: tabular-nums;
@@ -477,6 +478,20 @@
   .card-change .scroll-y table { font-size: 11px; }
   .card-change .scroll-y thead th { padding: 6px 9px; font-size: 9.5px; }
   .card-change .scroll-y tbody td { padding: 5px 9px; }
+  /* 同名势力区分小标 */
+  .rk .dup {
+    flex: 0 0 auto; margin-left: 2px; padding: 0 4px;
+    font-size: 8.5px; line-height: 15px; letter-spacing: 0;
+    color: var(--dim); border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 4px; white-space: nowrap;
+  }
+  /* 本次变动：范围切换 */
+  .seg { margin-left: auto; display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(255, 255, 255, .05); }
+  .seg button {
+    border: 0; cursor: pointer; padding: 3px 9px; border-radius: 5px;
+    font-size: 10.5px; color: var(--dim); background: transparent; letter-spacing: .02em;
+  }
+  .seg button.on { background: rgba(255, 92, 138, .18); color: #FFD5E1; box-shadow: inset 0 0 0 1px rgba(255, 92, 138, .35); }
   .card-gift { flex: 1 1 auto; min-height: 0; }
   .gift-table { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
   .gift-table table { font-size: 11.5px; }
@@ -765,7 +780,12 @@
           <!-- 右栏 -->
           <div class="col-right">
             <section class="card card-change">
-              <div class="card-head"><h2>本次变动</h2><span id="changeCount" class="hint"></span></div>
+              <div class="card-head"><h2>本次变动</h2><span id="changeCount" class="hint" style="display:none"></span>
+                <div class="seg" id="chgScope">
+                  <button type="button" data-scope="live" class="on">互动</button>
+                  <button type="button" data-scope="all">全图</button>
+                </div>
+              </div>
 
               <div class="chg-hero">
                 <div class="chg-crest" id="chgCrest">—</div>
@@ -780,7 +800,7 @@
                 <div class="chg-cell"><span>新增省份</span><b id="chgGain" class="up">0</b></div>
                 <div class="chg-cell"><span>失去省份</span><b id="chgLoss" class="down">0</b></div>
                 <div class="chg-cell"><span>净增省份</span><b id="chgNet">0</b></div>
-                <div class="chg-cell"><span>净增势力</span><b id="chgNations">0</b></div>
+                <div class="chg-cell"><span id="chgNationsLabel">涉及势力</span><b id="chgNations">0</b></div>
               </div>
 
               <div class="chg-list-head"><span>明细</span><i id="chgListHint">最近 40 条</i></div>
@@ -1215,12 +1235,22 @@ function renderLikeReward(cfg) {
 }
 
 let chgBase = null; // 本次变动的基线快照（开播时重置）
+let chgScope = 'live'; // live = 只看互动势力；all = 全图
+const chgInteracted = new Set(); // 本场有观众操作过的势力名
+let chgLastNations = []; // 最近一次势力列表，供范围切换重算
 
 function hexAlpha(hex, a) {
   const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
   if (!m) return `rgba(226, 63, 109, ${a})`;
   const v = parseInt(m[1], 16);
   return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${a})`;
+}
+
+// 同一势力在榜上 / 汇总卡里保持同一颜色：游戏没给色，就按 id 稳定散列
+function nationColor(n) {
+  if (n && n.color) return n.color;
+  const h = (Number(n && n.id ? n.id : 0) * 47) % 360;
+  return `hsl(${h} 60% 58%)`;
 }
 
 function fmtClock(ms) {
@@ -1347,16 +1377,26 @@ function renderNations(list) {
   const sorted = [...list].sort((a, b) => (b.provinceCount || 0) - (a.provinceCount || 0));
   const max = Math.max(1, ...sorted.map((n) => n.provinceCount || 0));
   const total = sorted.reduce((s, n) => s + (n.provinceCount || 0), 0) || 1;
+  const nameCount = new Map();
+  for (const n of sorted) {
+    const k = n.name || ('势力 ' + n.id);
+    nameCount.set(k, (nameCount.get(k) || 0) + 1);
+  }
   box.innerHTML = '';
   sorted.forEach((n, i) => {
-    const c = n.color || RANK_PALETTE[i % RANK_PALETTE.length];
+    const c = nationColor(n);
     const el = document.createElement('div');
     el.className = 'rk';
     el.style.setProperty('--c', c);
     const pct = Math.round(((n.provinceCount || 0) / total) * 100);
+    const nm = n.name || ('势力 ' + n.id);
+    // 同名势力追加小标：优先首府省名，没有就退到编号
+    const dupTag = (nameCount.get(nm) || 0) > 1
+      ? `<span class="dup" title="同名势力，用首府区分">${escapeHtml(n.capitalName || ('#' + n.id))}</span>`
+      : '';
     el.innerHTML = `<span class="no">${i + 1}</span>`
       + `<span class="dotc" style="background:${escapeHtml(c)}"></span>`
-      + `<span class="nm">${escapeHtml(n.name || ('势力 ' + n.id))}</span>`
+      + `<span class="nm"><span class="nmt">${escapeHtml(nm)}</span>${dupTag}</span>`
       + `<span class="num">${n.provinceCount ?? 0}<em>${pct}%</em></span>`
       + `<span class="bar"><i></i></span>`;
     el.querySelector('.bar > i').style.width = Math.round(((n.provinceCount || 0) / max) * 100) + '%';
@@ -1373,6 +1413,7 @@ function renderNations(list) {
 function renderChangeSummary(list) {
   const nameEl = document.getElementById('chgName');
   if (!nameEl || !list || !list.length) return;
+  chgLastNations = list;
 
   const key = liveStartedAt || 0;
   const snap = () => ({
@@ -1398,10 +1439,35 @@ function renderChangeSummary(list) {
   }
   const ready = chgBase.settled;
 
+  // 互动范围但还没有观众操作：不拿全图数据冒充，直接显示空态
+  if (chgScope === 'live' && chgInteracted.size === 0) {
+    nameEl.textContent = '等待观众互动';
+    const crest0 = document.getElementById('chgCrest');
+    if (crest0) { crest0.textContent = '—'; crest0.style.background = 'rgba(255,255,255,.08)'; }
+    const delta0 = document.getElementById('chgDelta');
+    if (delta0) { delta0.textContent = '+0'; delta0.classList.remove('down'); }
+    const sub0 = document.getElementById('chgSub');
+    if (sub0) sub0.textContent = '自开播起 · 观众操作过才计入';
+    const lbl0 = document.getElementById('chgNationsLabel');
+    if (lbl0) lbl0.textContent = '涉及势力';
+    for (const id of ['chgGain', 'chgLoss', 'chgNet', 'chgNations']) {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = '0'; el.classList.remove('up', 'down'); }
+    }
+    return;
+  }
+
+  // 统计范围：互动 = 只看本场有观众操作过的势力
+  const scopedLive = chgScope === 'live' && chgInteracted.size > 0;
+  const pool = scopedLive
+    ? list.filter((n) => chgInteracted.has(n.name || ('势力 ' + n.id)))
+    : list;
+  const rows = pool.length ? pool : list;
+
   let gain = 0;
   let loss = 0;
   const deltas = [];
-  for (const n of list) {
+  for (const n of rows) {
     const before = chgBase.map.get(String(n.id));
     const now = n.provinceCount || 0;
     const d = before == null ? now : now - before;
@@ -1410,7 +1476,8 @@ function renderChangeSummary(list) {
     deltas.push({ n, d });
   }
   const net = ready ? gain - loss : 0;
-  const nationDelta = ready ? list.length - chgBase.count : 0;
+  const baseScoped = rows.filter((n) => chgBase.map.has(String(n.id))).length;
+  const nationDelta = ready ? rows.length - baseScoped : 0;
 
   // 本场涨地最多的势力（无人涨地时退回第一势力）
   const mover = (ready && deltas.filter((x) => x.d > 0).sort((a, b) => b.d - a.d)[0])
@@ -1424,7 +1491,7 @@ function renderChangeSummary(list) {
     nameEl.textContent = nm;
     if (crest) {
       crest.textContent = [...nm][0] || '—';
-      crest.style.background = `linear-gradient(150deg, ${hexAlpha(mover.n.color || '#E23F6D', .95)}, ${hexAlpha(mover.n.color || '#E23F6D', .6)})`;
+      crest.style.background = nationColor(mover.n);
     }
     if (delta) {
       delta.textContent = (shown > 0 ? '+' : '') + shown;
@@ -1434,10 +1501,11 @@ function renderChangeSummary(list) {
 
   const sub = document.getElementById('chgSub');
   if (sub) {
-    const scope = key ? '自开播起' : '自启动起';
-    const tag = !ready ? '版图统计中' : (mover && mover.d > 0 ? '本场涨地最多' : '当前版图第一');
+    const scopeTxt = key ? '自开播起' : '自启动起';
+    const where = scopedLive ? '互动' : '全图';
     const own = mover ? (mover.n.provinceCount || 0) : 0;
-    sub.textContent = `${scope} · ${tag} · 现 ${own} 省`;
+    const cap = mover && mover.n.capitalName ? ` · 首府 ${mover.n.capitalName}` : '';
+    sub.textContent = `${scopeTxt} · ${where}${cap} · 现 ${own} 省`;
   }
 
   const paint = (id, text, tone) => {
@@ -1447,10 +1515,17 @@ function renderChangeSummary(list) {
     el.classList.remove('up', 'down');
     if (tone) el.classList.add(tone);
   };
+  const lbl = document.getElementById('chgNationsLabel');
+  if (lbl) lbl.textContent = scopedLive ? '涉及势力' : '净增势力';
   paint('chgGain', gain > 0 ? `+${gain}` : String(gain), gain > 0 ? 'up' : '');
   paint('chgLoss', loss > 0 ? `-${loss}` : String(loss), loss > 0 ? 'down' : '');
   paint('chgNet', net > 0 ? `+${net}` : String(net), net > 0 ? 'up' : net < 0 ? 'down' : '');
-  paint('chgNations', nationDelta > 0 ? `+${nationDelta}` : String(nationDelta), nationDelta > 0 ? 'up' : nationDelta < 0 ? 'down' : '');
+  if (scopedLive) {
+    // 互动视角看的是“碰到几个势力”，不是增减
+    paint('chgNations', String(rows.length), '');
+  } else {
+    paint('chgNations', nationDelta > 0 ? `+${nationDelta}` : String(nationDelta), nationDelta > 0 ? 'up' : nationDelta < 0 ? 'down' : '');
+  }
 }
 
 function renderHero(list) {
@@ -1466,12 +1541,23 @@ function renderHero(list) {
   }
   const nm = top.name || ('势力 ' + top.id);
   nameEl.textContent = nm;
-  document.getElementById('heroSub').textContent = `${top.provinceCount ?? 0} 省 · 领跑势力 / 全图 ${sum} 省`;
+  document.getElementById('heroSub').textContent = `${top.provinceCount ?? 0} 省 · ${top.capitalName ? '首府 ' + top.capitalName + ' / ' : ''}全图 ${sum} 省`;
   document.getElementById('heroAva').textContent = nm.trim().charAt(0);
 }
 
 function renderMembers(list) {
   document.getElementById('memberCount').textContent = list.length ? `${list.length} 人` : '';
+  // 观众加入的势力也算本场互动范围
+  let changed = false;
+  for (const m of list) {
+    if (m && m.nationName && !chgInteracted.has(m.nationName)) {
+      chgInteracted.add(m.nationName);
+      changed = true;
+    }
+  }
+  if (changed && chgLastNations.length) {
+    try { renderChangeSummary(chgLastNations); } catch (e) { console.warn('renderChangeSummary', e); }
+  }
   const body = document.getElementById('members');
   if (!list.length) {
     body.innerHTML = '<tr><td colspan="3" class="empty">暂无</td></tr>';
@@ -2044,7 +2130,13 @@ async function loadChanges() {
   }
   const list = (data.changes || []).slice(-40).reverse();
   const body = document.getElementById('changeRows');
+  for (const c of list) if (c.nationName) chgInteracted.add(c.nationName);
   document.getElementById('changeCount').textContent = list.length ? `本次 ${list.length} 条` : '';
+  const lh = document.getElementById('chgListHint');
+  if (lh) lh.textContent = list.length ? `本次 ${list.length} 条` : '最近 40 条';
+  if (chgLastNations.length) {
+    try { renderChangeSummary(chgLastNations); } catch (e) { console.warn('renderChangeSummary', e); }
+  }
   if (!list.length) {
     body.innerHTML = '<tr><td colspan="4" class="empty">暂无</td></tr>';
     return;
@@ -2410,6 +2502,18 @@ setupVotePanel();
       document.getElementById('membersWrap').classList.toggle('hidden', k !== 'members');
       document.getElementById('boardWrap').classList.toggle('hidden', k !== 'board');
       document.getElementById('boardHint').classList.toggle('hidden', k !== 'rank');
+    });
+  });
+
+  // 本次变动：统计范围切换（互动势力 / 全图）
+  document.querySelectorAll('#chgScope [data-scope]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bar = btn.parentElement;
+      bar.querySelectorAll('[data-scope]').forEach((b) => b.classList.toggle('on', b === btn));
+      chgScope = btn.dataset.scope === 'all' ? 'all' : 'live';
+      if (chgLastNations.length) {
+        try { renderChangeSummary(chgLastNations); } catch (e) { console.warn('renderChangeSummary', e); }
+      }
     });
   });
 

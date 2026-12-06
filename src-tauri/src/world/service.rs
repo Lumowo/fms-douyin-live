@@ -21,6 +21,9 @@ pub struct Nation {
     #[serde(default)]
     pub full_name: String,
     pub capital_province_id: Option<u64>,
+    /// 首府所在省份名——同名势力靠它区分
+    #[serde(default)]
+    pub capital_name: String,
     pub province_count: usize,
     #[serde(default = "yes")]
     pub active: bool,
@@ -59,9 +62,11 @@ const JS_LIST_NATIONS: &str = r#"(() => {
     const list = m instanceof Map ? [...m.values()] : Object.values(m);
     const ds = window.host.getDisplayState && window.host.getDisplayState();
     const wasteland = new Set(((ds && ds.nations) || []).filter((n) => n && n.isWasteland).map((n) => n.id));
+    const provName = new Map(((ds && ds.provinces) || []).map((p) => [p.id, p.name || '']));
     const nations = list.map((n) => ({
       id: n.id, name: n.name || '', fullName: n.fullName || n.name || '',
       capitalProvinceId: n.capitalProvinceId == null ? null : n.capitalProvinceId,
+      capitalName: n.capitalProvinceId == null ? '' : (provName.get(n.capitalProvinceId) || ''),
       provinceCount: (n.provinceIds || []).length,
       active: n.active !== false, isBlankState: n.isBlankState === true, isWasteland: wasteland.has(n.id),
     })).filter((n) => n.active && !n.isWasteland && !n.isBlankState && n.provinceCount > 0);

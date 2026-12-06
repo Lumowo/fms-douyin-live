@@ -109,6 +109,8 @@ pub async fn nation_rows(bridge: &CdpBridge) -> Result<Vec<Value>, String> {
       if (!Number.isFinite(c)) return null;
       return '#' + (c >>> 0 & 0xffffff).toString(16).padStart(6, '0');
     };
+    const ds = h.getDisplayState && h.getDisplayState();
+    const provName = new Map(((ds && ds.provinces) || []).map((p) => [p.id, p.name || '']));
     const rows = list
       .filter((n) => n && n.active !== false && !n.isWasteland && !n.isBlankState && (n.provinceIds || []).length)
       .map((n) => ({
@@ -117,6 +119,7 @@ pub async fn nation_rows(bridge: &CdpBridge) -> Result<Vec<Value>, String> {
         fullName: n.fullName || n.name,
         color: hex(n.color),
         capitalProvinceId: n.capitalProvinceId == null ? null : n.capitalProvinceId,
+        capitalName: n.capitalProvinceId == null ? '' : (provName.get(n.capitalProvinceId) || ''),
         provinceCount: (n.provinceIds || []).length,
         center: Array.isArray(n.center) ? n.center : null,
         cultureName: n.cultureName || null,

@@ -120,9 +120,17 @@
   }
   .nation .name {
     position: relative; min-width: 0; overflow: hidden;
+    display: flex; align-items: center;
     white-space: nowrap; text-overflow: ellipsis;
   }
   .nation .name .crown { color: #A8802F; margin-right: 3px; font-size: 10px; }
+  /* 同名势力：首府小标，墨线细框 */
+  .nation .dup {
+    display: inline-block; flex: 0 0 auto; margin-left: 3px; padding: 0 3px;
+    font-size: 8.5px; line-height: 13px; vertical-align: 1px;
+    color: #6B5433; border: 1px solid rgba(107, 84, 51, .35);
+    border-radius: 3px; background: rgba(255, 255, 255, .35);
+  }
   .nation .count {
     position: relative; font-variant-numeric: tabular-nums;
     font-size: 11.5px; letter-spacing: .02em; color: #6B5433;
@@ -432,6 +440,13 @@ function render(cards, animate = true) {
   const shown = cards.slice(0, MAX_ROWS);
   const nextCounts = new Map();
 
+  // 同名势力：用首府省名做小标区分
+  const nameCount = new Map();
+  for (const c of shown) {
+    const k = c.name || '无名';
+    nameCount.set(k, (nameCount.get(k) || 0) + 1);
+  }
+
   list.innerHTML = '';
   for (const n of shown) {
     const id = Number(n.id) || 0;
@@ -448,10 +463,13 @@ function render(cards, animate = true) {
     if (id === openId) row.classList.add('open');
 
     const color = colorOf(n.color);
+    const dupTag = (nameCount.get(n.name || '无名') || 0) > 1
+      ? `<span class="dup">${esc(n.capitalName || ('#' + id))}</span>`
+      : '';
     row.innerHTML =
       `<span class="bar" style="width:${Math.round((count / max) * 100)}%;background:${color}"></span>` +
       `<span class="chip" style="background:${color}"></span>` +
-      `<span class="name">${n.leader ? '<span class="crown">♛</span>' : ''}${esc(n.name || '无名')}</span>` +
+      `<span class="name">${n.leader ? '<span class="crown">♛</span>' : ''}${esc(n.name || '无名')}${dupTag}</span>` +
       `<span class="count">${count}</span>`;
     row.title = `${n.fullName || n.name || ''}｜${count} 个省份`;
     row.onclick = () => toggleNation(id);

@@ -26,6 +26,9 @@ pub struct NationCard {
     pub color: Value,
     pub province_count: u64,
     pub capital_province_id: Option<u64>,
+    /// 首府省名，用来区分同名势力
+    #[serde(default)]
+    pub capital_name: String,
     /// 是不是当前最大势力——前端用它高亮「霸主」
     pub leader: bool,
     /// 详情（人口/国库/军力），仅对请求的少数 id 填充
@@ -78,6 +81,7 @@ impl Board {
                 color: row.get("color").cloned().unwrap_or(Value::Null),
                 province_count: row.get("provinceCount").and_then(|x| x.as_u64()).unwrap_or(0),
                 capital_province_id: row.get("capitalProvinceId").and_then(|x| x.as_u64()),
+                capital_name: row.get("capitalName").and_then(|x| x.as_str()).unwrap_or("").to_string(),
                 leader: i == 0,
                 detail: None,
             });
