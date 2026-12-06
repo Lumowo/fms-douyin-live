@@ -421,6 +421,62 @@
     display: flex; flex-direction: column; gap: 14px;
   }
   .card-change { flex: 0 1 42%; min-height: 132px; }
+
+  /* 本次变动：单势力汇总 + 明细 */
+  .chg-hero {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 10px;
+    margin: 0 12px 8px; padding: 9px 10px;
+    border-radius: 11px;
+    background: linear-gradient(140deg, rgba(255, 92, 138, .12), rgba(255, 92, 138, .02) 62%, transparent);
+    border: 1px solid rgba(255, 92, 138, .2);
+  }
+  .chg-crest {
+    width: 34px; height: 34px; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 700; color: #0A0C12;
+    border-radius: 9px;
+    background: linear-gradient(150deg, #FF8FAE, #E23F6D);
+    box-shadow: 0 4px 12px rgba(226, 63, 109, .3);
+  }
+  .chg-main { min-width: 0; flex: 1 1 auto; }
+  .chg-name {
+    font-size: 14px; font-weight: 650; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chg-sub { margin-top: 2px; font-size: 10.5px; color: var(--dim); font-family: var(--num); }
+  .chg-delta {
+    flex: 0 0 auto; font-family: var(--num); font-size: 20px; font-weight: 700;
+    color: var(--green); letter-spacing: .01em; font-variant-numeric: tabular-nums;
+  }
+  .chg-delta.down { color: var(--red); }
+  .chg-grid {
+    flex: 0 0 auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px; margin: 0 12px 8px;
+  }
+  .chg-cell {
+    padding: 6px 8px; border-radius: 8px;
+    background: rgba(255, 255, 255, .035);
+    border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .chg-cell span { font-size: 9.5px; color: var(--dim); letter-spacing: .02em; white-space: nowrap; }
+  .chg-cell b {
+    font-family: var(--num); font-size: 14px; font-weight: 700; color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .chg-cell b.up { color: var(--green); }
+  .chg-cell b.down { color: var(--red); }
+  .chg-list-head {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+    margin: 0 12px; padding: 5px 0 4px;
+    border-top: 1px solid rgba(255, 255, 255, .06);
+    font-size: 10.5px; color: var(--dim); letter-spacing: .06em;
+  }
+  .chg-list-head i { font-style: normal; margin-left: auto; font-family: var(--num); font-size: 9.5px; color: var(--muted); }
+  .card-change .scroll-y table { font-size: 11px; }
+  .card-change .scroll-y thead th { padding: 6px 9px; font-size: 9.5px; }
+  .card-change .scroll-y tbody td { padding: 5px 9px; }
   .card-gift { flex: 1 1 auto; min-height: 0; }
   .gift-table { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
   .gift-table table { font-size: 11.5px; }
@@ -710,6 +766,24 @@
           <div class="col-right">
             <section class="card card-change">
               <div class="card-head"><h2>本次变动</h2><span id="changeCount" class="hint"></span></div>
+
+              <div class="chg-hero">
+                <div class="chg-crest" id="chgCrest">—</div>
+                <div class="chg-main">
+                  <div class="chg-name" id="chgName">等待世界数据</div>
+                  <div class="chg-sub" id="chgSub">自开播起统计</div>
+                </div>
+                <div class="chg-delta" id="chgDelta">+0</div>
+              </div>
+
+              <div class="chg-grid">
+                <div class="chg-cell"><span>新增省份</span><b id="chgGain" class="up">0</b></div>
+                <div class="chg-cell"><span>失去省份</span><b id="chgLoss" class="down">0</b></div>
+                <div class="chg-cell"><span>净增省份</span><b id="chgNet">0</b></div>
+                <div class="chg-cell"><span>净增势力</span><b id="chgNations">0</b></div>
+              </div>
+
+              <div class="chg-list-head"><span>明细</span><i id="chgListHint">最近 40 条</i></div>
               <div class="scroll-y">
                 <table>
                   <thead><tr><th>时间</th><th>观众</th><th>势力</th><th>变动</th></tr></thead>
@@ -1140,6 +1214,15 @@ function renderLikeReward(cfg) {
   setLikeHint(cfg.threshold ?? 100);
 }
 
+let chgBase = null; // 本次变动的基线快照（开播时重置）
+
+function hexAlpha(hex, a) {
+  const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
+  if (!m) return `rgba(226, 63, 109, ${a})`;
+  const v = parseInt(m[1], 16);
+  return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${a})`;
+}
+
 function fmtClock(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
   const h = String(Math.floor(total / 3600)).padStart(2, '0');
@@ -1256,6 +1339,7 @@ function renderNations(list) {
   const box = document.getElementById('nations');
   if (!box) return;
   renderHero(list);
+  try { renderChangeSummary(list); } catch (e) { console.warn('renderChangeSummary', e); }
   if (!list.length) {
     box.innerHTML = '<div class="empty">暂无势力（确认游戏已加载世界）</div>';
     return;
@@ -1284,6 +1368,89 @@ function renderNations(list) {
     };
     box.appendChild(el);
   });
+}
+
+function renderChangeSummary(list) {
+  const nameEl = document.getElementById('chgName');
+  if (!nameEl || !list || !list.length) return;
+
+  const key = liveStartedAt || 0;
+  const snap = () => ({
+    key,
+    sig: list.length + ':' + list.reduce((s, n) => s + (n.provinceCount || 0), 0),
+    map: new Map(list.map((n) => [String(n.id), n.provinceCount || 0])),
+    total: list.reduce((s, n) => s + (n.provinceCount || 0), 0),
+    count: list.length,
+    hits: 1,
+    settled: false,
+  });
+  if (!chgBase || chgBase.key !== key) {
+    chgBase = snap();
+  } else if (!chgBase.settled) {
+    // 世界可能还在加载：名单与总省数连续 3 次一致才锁定基线，避免虚假涨跌
+    const sig = list.length + ':' + list.reduce((s, n) => s + (n.provinceCount || 0), 0);
+    if (chgBase.sig === sig) {
+      chgBase.hits += 1;
+      if (chgBase.hits >= 3) chgBase.settled = true;
+    } else {
+      chgBase = snap();
+    }
+  }
+  const ready = chgBase.settled;
+
+  let gain = 0;
+  let loss = 0;
+  const deltas = [];
+  for (const n of list) {
+    const before = chgBase.map.get(String(n.id));
+    const now = n.provinceCount || 0;
+    const d = before == null ? now : now - before;
+    if (d > 0) gain += d;
+    else if (d < 0) loss += -d;
+    deltas.push({ n, d });
+  }
+  const net = ready ? gain - loss : 0;
+  const nationDelta = ready ? list.length - chgBase.count : 0;
+
+  // 本场涨地最多的势力（无人涨地时退回第一势力）
+  const mover = (ready && deltas.filter((x) => x.d > 0).sort((a, b) => b.d - a.d)[0])
+    || deltas.sort((a, b) => (b.n.provinceCount || 0) - (a.n.provinceCount || 0))[0];
+
+  const crest = document.getElementById('chgCrest');
+  const delta = document.getElementById('chgDelta');
+  if (mover) {
+    const nm = mover.n.name || ('势力 ' + mover.n.id);
+    const shown = ready ? mover.d : 0;
+    nameEl.textContent = nm;
+    if (crest) {
+      crest.textContent = [...nm][0] || '—';
+      crest.style.background = `linear-gradient(150deg, ${hexAlpha(mover.n.color || '#E23F6D', .95)}, ${hexAlpha(mover.n.color || '#E23F6D', .6)})`;
+    }
+    if (delta) {
+      delta.textContent = (shown > 0 ? '+' : '') + shown;
+      delta.classList.toggle('down', shown < 0);
+    }
+  }
+
+  const sub = document.getElementById('chgSub');
+  if (sub) {
+    const scope = key ? '自开播起' : '自启动起';
+    const tag = !ready ? '版图统计中' : (mover && mover.d > 0 ? '本场涨地最多' : '当前版图第一');
+    const own = mover ? (mover.n.provinceCount || 0) : 0;
+    sub.textContent = `${scope} · ${tag} · 现 ${own} 省`;
+  }
+
+  const paint = (id, text, tone) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove('up', 'down');
+    if (tone) el.classList.add(tone);
+  };
+  paint('chgGain', gain > 0 ? `+${gain}` : String(gain), gain > 0 ? 'up' : '');
+  paint('chgLoss', loss > 0 ? `-${loss}` : String(loss), loss > 0 ? 'down' : '');
+  paint('chgNet', net > 0 ? `+${net}` : String(net), net > 0 ? 'up' : net < 0 ? 'down' : '');
+  paint('chgNations', nationDelta > 0 ? `+${nationDelta}` : String(nationDelta), nationDelta > 0 ? 'up' : nationDelta < 0 ? 'down' : '');
 }
 
 function renderHero(list) {
