@@ -8,12 +8,18 @@
      纸本舆图 · 势力盘
      羊皮纸 + 墨线 + 朱红印章；悬浮在直播画面上像一张摊开的老地图
      ============================================================ */
+    /* 正文用「霞鹜文楷」（SIL OFL，免费商用），纸本手感 */
+  @font-face {
+    font-family: "WenKai";
+    src: url("fonts/LXGWWenKai-Regular.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+  }
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%;
     background: transparent; overflow: hidden;
     color: #2B241D;
-    font-family: "Source Han Serif SC", "Songti SC", "SimSun", "Microsoft YaHei UI", serif;
+    font-family: "WenKai", "LXGW WenKai", "KaiTi", "Source Han Serif SC", serif;
     -webkit-font-smoothing: antialiased;
   }
 

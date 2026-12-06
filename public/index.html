@@ -3,12 +3,19 @@
 <head>
 <meta charset="utf-8" />
 <title>架空地图模拟器 · 互动控制台</title>
+<link rel="stylesheet" href="fonts/misans.css" />
 <style>
   /* ============================================================
      深空指挥舱 · 主控台
      深色底 + 青色霓虹 + 左侧图标轨 + 事件流大卡 + 势力榜 + 直播时间轴
      ============================================================ */
   *, *::before, *::after { box-sizing: border-box; }
+  /* 标题/数字用「得意黑」（SIL OFL，免费商用），正文用 MiSans（小米免费商用） */
+  @font-face {
+    font-family: "Smiley Sans";
+    src: url("fonts/SmileySans-Oblique.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+  }
   :root {
     --bg: #05070C;
     --panel: #0B0F16;
@@ -28,15 +35,25 @@
     --red: #FF5C6A;
     --r: 14px;
     --num: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+    --ui: "MiSans VF", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    --disp: "Smiley Sans", "MiSans VF", "Microsoft YaHei UI", sans-serif;
   }
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%;
     background: var(--bg); overflow: hidden;
     color: var(--text);
-    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    font-family: var(--ui);
     -webkit-font-smoothing: antialiased;
     user-select: none;
   }
+  /* 标题、按钮、关键数字统一走「得意黑」，一眼有节目感 */
+  .page-title h1, .card-head h2, .hero-name, .stat .v, .btn.primary,
+  .chg-sum b, .tl-now b, .sub-title, .nb-line b {
+    font-family: var(--disp); font-weight: 400; letter-spacing: .01em;
+  }
+  .page-title h1 { font-size: 17px; }
+  .card-head h2 { font-size: 14px; }
+  .stat .v { letter-spacing: 0; }
   body::before {
     content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
     background:
