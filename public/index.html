@@ -115,7 +115,7 @@
     background: var(--cyan); box-shadow: 0 0 12px var(--cyan); border-radius: 0 2px 2px 0;
   }
   .sidebar-foot {
-    margin-top: auto; width: 100%; padding: 10px 6px 0;
+    margin-top: auto; width: 100%; padding: 9px 6px 0;
     border-top: 1px solid var(--line);
     display: flex; flex-direction: column; align-items: center; gap: 6px;
     -webkit-app-region: no-drag;
@@ -139,6 +139,18 @@
   }
   .dot.on { background: var(--green); box-shadow: 0 0 0 3px rgba(59, 224, 138, .14), 0 0 10px rgba(59, 224, 138, .6); }
   .version { font-family: var(--num); font-size: 9.5px; color: var(--dim); letter-spacing: .06em; }
+  .theme-btn {
+    -webkit-app-region: no-drag;
+    display: flex; align-items: center; justify-content: center;
+    width: 30px; height: 28px; padding: 0; margin-bottom: 1px;
+    border: 1px solid var(--line); border-radius: 9px;
+    background: rgba(255, 255, 255, .04); color: var(--text-2);
+    font-family: var(--ui); font-size: 14px; line-height: 1;
+    cursor: pointer; transition: color .18s, border-color .18s, background .18s;
+  }
+  .theme-btn:hover { color: var(--cyan); border-color: rgba(93, 216, 240, .38); background: rgba(93, 216, 240, .09); }
+  html[data-theme="light"] .theme-btn { background: rgba(16, 32, 52, .04); border-color: rgba(16, 32, 52, .13); }
+  html[data-theme="light"] .theme-btn:hover { color: var(--cyan); border-color: rgba(11, 143, 161, .38); background: rgba(11, 143, 161, .08); }
 
   /* ---------- 主体 ---------- */
   .main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
@@ -817,6 +829,7 @@
     </nav>
 
     <div class="sidebar-foot">
+      <button class="theme-btn" id="themeToggle" title="切换白天 / 黑夜"><span class="ic">☀</span></button>
       <div class="status-block">
         <div class="status-row"><span id="dot" class="dot"></span><span id="connText">连接中…</span></div>
         <div class="status-row muted"><span id="liveTime">00:00:00</span><span class="sep">·</span>礼 <b id="liveGifts">0</b></div>
@@ -833,8 +846,7 @@
       </div>
       <span class="spacer"></span>
       <div class="top-actions">
-        <button class="btn" id="themeToggle" title="切换白天 / 黑夜">☀ 白天</button>
-        <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('overlay_open')">互动面板</a>
+                <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('overlay_open')">互动面板</a>
         <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('board_open')">势力盘</a>
         <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('gifts_open')">玩法与礼物</a>
         <button class="btn" id="viewWorld" title="镜头拉回整张地图（手动推镜头之后用）">看全图</button>
@@ -2798,8 +2810,9 @@ setupVotePanel();
     document.documentElement.dataset.theme = t;
     const btn = document.getElementById('themeToggle');
     if (btn) {
-      btn.textContent = t === 'light' ? '☾ 黑夜' : '☀ 白天';
-      btn.title = t === 'light' ? '当前是白天，点一下换回黑夜' : '当前是黑夜，点一下换到白天';
+      const ic = btn.querySelector('.ic');
+      if (ic) ic.textContent = t === 'light' ? '☾' : '☀';
+      btn.title = t === 'light' ? '当前白天，点一下换回黑夜' : '当前黑夜，点一下换到白天';
     }
     try { localStorage.setItem(THEME_KEY, t); } catch {}
   }
