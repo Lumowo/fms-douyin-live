@@ -4,245 +4,190 @@
 <meta charset="utf-8" />
 <title>互动动态</title>
 <style>
+/* 互动动态 · 纸本舆图（与势力盘 / 玩法说明同一套质感） */
   * { box-sizing: border-box; }
   html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    background: transparent;
-    overflow: hidden;
-    color: #fff;
-    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    color: #2B241D;
+    font-family: "Source Han Serif SC", "Songti SC", "SimSun", "Microsoft YaHei UI", serif;
     -webkit-font-smoothing: antialiased;
   }
 
-  /* 固定尺寸的竖向面板：窗口与面板同大小 */
   #changes {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 10px 14px 16px;
-    border-radius: 10px;
-    background: rgba(12, 10, 8, 0.64);
-    border: 1px solid rgba(224, 184, 114, 0.18);
-    backdrop-filter: blur(9px);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    padding: 9px 12px 13px;
+    border-radius: 6px;
+    background:
+      radial-gradient(125% 100% at 50% -8%, rgba(255, 252, 242, .975), rgba(240, 229, 203, .985) 58%, rgba(224, 209, 176, .99)),
+      repeating-linear-gradient(0deg, rgba(120, 96, 60, .03) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(90deg, rgba(120, 96, 60, .022) 0 1px, transparent 1px 4px);
+    border: 1px solid rgba(60, 48, 32, .48);
+    box-shadow:
+      0 10px 28px rgba(20, 14, 6, .4),
+      inset 0 0 0 1px rgba(255, 250, 236, .62),
+      inset 0 0 34px rgba(150, 118, 70, .16);
     -webkit-app-region: drag;
     cursor: move;
   }
+  #changes::before {
+    content: ""; position: absolute; inset: 4px;
+    border: 1px solid rgba(80, 62, 38, .24);
+    border-radius: 3px; pointer-events: none;
+  }
 
   .head {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 8px;
-    font-size: 18px;
-    font-weight: 700;
-    letter-spacing: .06em;
-    color: #f0cd8b;
-    opacity: .96;
-    flex: 0 0 auto;
+    position: relative; display: flex; align-items: center; justify-content: center;
+    margin: 1px 0 9px; flex: 0 0 auto;
+    font-size: 14px; font-weight: 700;
+    letter-spacing: .3em; text-indent: .3em; color: #3A2F22;
+    text-shadow: 0 1px 0 rgba(255, 252, 242, .85);
+  }
+  .head::after {
+    content: "❖"; position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%);
+    font-size: 8px; color: rgba(168, 53, 42, .55); letter-spacing: 0; text-indent: 0;
   }
   .head .grip {
-    position: absolute;
-    left: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 13px;
-    letter-spacing: 0;
-    color: rgba(232, 195, 122, .55);
-    opacity: 0;
-    transition: opacity .15s;
+    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    font-size: 12px; letter-spacing: 0; text-indent: 0;
+    color: rgba(70, 55, 35, .45); opacity: 0; transition: opacity .15s;
   }
-  .head .title { text-align: center; }
   .head .close {
-    position: absolute;
-    right: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    -webkit-app-region: no-drag;
-    border: 0;
-    background: transparent;
-    color: #9b9384;
-    font-size: 13px;
-    line-height: 1;
-    padding: 3px 6px;
-    border-radius: 5px;
-    cursor: pointer;
-    opacity: 0;
+    position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+    -webkit-app-region: no-drag; border: 0; background: transparent;
+    color: rgba(70, 55, 35, .5); font-size: 12px; line-height: 1; padding: 3px 5px;
+    border-radius: 3px; cursor: pointer; opacity: 0; font-family: inherit;
     transition: opacity .15s, background .12s, color .12s;
-    font-family: inherit;
   }
   #changes:hover .head .grip,
   #changes:hover .head .close { opacity: 1; }
-  .head .close:hover { background: #b8392c; color: #fff; }
+  .head .close:hover { background: #A8352A; color: #FBF3E2; }
 
   #warn {
-    font-size: 11.5px;
-    letter-spacing: .08em;
-    color: #ff9d92;
-    margin: 0 0 6px;
+    flex: 0 0 auto; margin: 0 0 6px; padding: 3px 7px;
+    font-size: 11.5px; letter-spacing: .06em; color: #8F2C22;
+    background: rgba(168, 53, 42, .09);
+    border-left: 2px solid #A8352A;
+    border-radius: 2px;
     display: none;
-    flex: 0 0 auto;
   }
   #warn.on { display: block; }
 
   /* 互动列表：旧消息在上，新消息追加到底部，可向上滚动查看历史 */
   #changeList {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    overflow-y: auto;
-    overflow-x: hidden;
+    flex: 1 1 auto; min-height: 0;
+    display: flex; flex-direction: column; gap: 5px;
+    overflow-y: auto; overflow-x: hidden;
     overscroll-behavior: contain;
-    border-top: 1px dashed rgba(224, 184, 114, 0.16);
-    padding: 7px 2px 0 0;
+    border-top: 1px dashed rgba(120, 92, 52, .34);
+    padding: 8px 2px 0 0;
     -webkit-app-region: no-drag;
     cursor: default;
   }
   #changeList:empty { display: none; }
-  #changeList::-webkit-scrollbar { width: 5px; }
-  #changeList::-webkit-scrollbar-thumb { background: rgba(224, 184, 114, .3); border-radius: 3px; }
-  #changeList::-webkit-scrollbar-thumb:hover { background: rgba(224, 184, 114, .55); }
+  #changeList::-webkit-scrollbar { width: 4px; }
+  #changeList::-webkit-scrollbar-thumb { background: rgba(90, 70, 45, .35); border-radius: 2px; }
+  #changeList::-webkit-scrollbar-thumb:hover { background: rgba(90, 70, 45, .55); }
   #changeList::-webkit-scrollbar-track { background: transparent; }
 
   #jump {
-    position: absolute;
-    left: 50%;
-    bottom: 14px;
-    transform: translateX(-50%);
-    display: none;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 11px;
-    border: 1px solid rgba(224, 184, 114, .45);
+    position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%);
+    display: none; align-items: center; gap: 4px;
+    padding: 3px 11px;
+    border: 1px solid rgba(168, 53, 42, .5);
     border-radius: 999px;
-    background: rgba(26, 21, 14, .94);
-    color: #f0cd8b;
-    font-size: 12px;
-    font-family: inherit;
-    cursor: pointer;
+    background: rgba(250, 243, 228, .97);
+    color: #8F2C22; font-size: 11.5px; font-family: inherit; cursor: pointer;
     -webkit-app-region: no-drag;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, .42);
+    box-shadow: 0 4px 12px rgba(60, 44, 22, .3);
   }
   #jump.on { display: inline-flex; }
-  #jump:hover { background: rgba(66, 51, 28, .96); }
+  #jump:hover { background: #FFFBF0; }
 
   .row {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 1.45;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, .75);
-    animation: rise .32s cubic-bezier(.2, .9, .3, 1);
     flex: 0 0 auto;
+    display: flex; align-items: flex-start; gap: 7px;
+    padding: 5px 8px 5px 7px;
+    border-left: 2px solid rgba(168, 53, 42, .38);
+    border-radius: 2px;
+    background: rgba(255, 252, 242, .5);
+    font-size: 12.5px; line-height: 1.55;
+    animation: rise .32s cubic-bezier(.2, .9, .3, 1);
   }
   .row .dot {
-    width: 5px;
-    height: 5px;
-    flex: 0 0 5px;
-    margin-top: 5px;
-    border-radius: 50%;
-    background: #e0b872;
-    opacity: .75;
+    width: 5px; height: 5px; flex: 0 0 5px; margin-top: 7px;
+    border-radius: 50%; background: #A8352A; opacity: .8;
   }
   .row .txt {
-    min-width: 0;
-    color: #f6f1e7;
-    white-space: normal;
-    word-break: break-word;
+    min-width: 0; color: #33291F;
+    white-space: normal; word-break: break-word;
+    text-shadow: 0 1px 0 rgba(255, 252, 244, .6);
   }
 
-  /* 指令失败：红色标记 + 偏红文字，保留失败原因 */
-  .row.bad .dot { background: #ff7a6b; opacity: .95; }
-  .row.bad .txt { color: #ffb4a8; }
+  /* 指令失败：朱红标记 + 偏红文字，保留失败原因 */
+  .row.bad { border-left-color: #A8352A; background: rgba(168, 53, 42, .075); }
+  .row.bad .dot { background: #A8352A; opacity: 1; }
+  .row.bad .txt { color: #98301F; }
 
   @keyframes rise {
-    from { transform: translateY(8px); opacity: 0; }
+    from { transform: translateY(7px); opacity: 0; }
     to { transform: none; }
   }
 
   /* 开战公投：只在有投票时出现，压在列表上方 */
   #voteBar {
-    flex: 0 0 auto;
-    margin: 0 0 8px;
-    padding: 7px 9px 8px;
-    border-radius: 8px;
-    background: rgba(224, 184, 114, .12);
-    border: 1px solid rgba(224, 184, 114, .32);
+    flex: 0 0 auto; margin: 0 0 8px; padding: 6px 9px 8px;
+    border-radius: 3px;
+    background: rgba(255, 252, 242, .66);
+    border: 1px solid rgba(168, 53, 42, .34);
+    box-shadow: inset 0 0 0 1px rgba(255, 252, 244, .6);
   }
   #voteBar.hidden { display: none; }
   #voteBar .vb-top {
     display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
-    font-size: 13px; font-weight: 700; color: #f0cd8b;
+    font-size: 12.5px; font-weight: 700; color: #8F2C22;
+    letter-spacing: .04em;
+    padding-bottom: 3px; margin-bottom: 2px;
+    border-bottom: 1px solid rgba(168, 53, 42, .22);
   }
-  #voteBar .vb-top .vb-time { font-size: 11px; font-weight: 500; color: rgba(240, 205, 139, .7); font-variant-numeric: tabular-nums; }
+  #voteBar .vb-top .vb-time { font-size: 10.5px; font-weight: 500; color: rgba(143, 44, 34, .75); font-variant-numeric: tabular-nums; }
   #voteBar .vb-opt {
     position: relative; display: flex; justify-content: space-between; gap: 8px;
-    margin-top: 4px; padding: 2px 6px; border-radius: 5px;
-    font-size: 12px; color: #f6f1e7; overflow: hidden;
+    margin-top: 3px; padding: 2px 6px; border-radius: 2px;
+    font-size: 12px; color: #33291F; overflow: hidden;
   }
   #voteBar .vb-opt .vb-fill {
-    position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px;
-    background: rgba(224, 184, 114, .26); transition: width .35s ease;
+    position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px;
+    background: rgba(168, 53, 42, .16); transition: width .35s ease;
   }
   #voteBar .vb-opt .vb-name { position: relative; }
-  #voteBar .vb-opt .vb-vote { position: relative; color: rgba(240, 205, 139, .9); font-variant-numeric: tabular-nums; }
-  #voteBar .vb-opt .vb-vote.lead { color: #ffd894; font-weight: 700; }
-  #voteBar .vb-note { margin-top: 5px; font-size: 11.5px; color: rgba(255, 255, 255, .55); }
-  #voteBar .vb-note.good { color: #9ee0a8; }
-  #voteBar .vb-note.bad { color: #ff9d92; }
+  #voteBar .vb-opt .vb-vote { position: relative; color: rgba(143, 44, 34, .85); font-variant-numeric: tabular-nums; }
+  #voteBar .vb-opt .vb-vote.lead { color: #8F2C22; font-weight: 700; }
+  #voteBar .vb-note { margin-top: 5px; font-size: 11px; color: rgba(76, 60, 38, .62); }
+  #voteBar .vb-note.good { color: #3F6B3A; }
+  #voteBar .vb-note.bad { color: #98301F; }
 
   #empty {
-    flex: 1 1 auto;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-top: 1px dashed rgba(224, 184, 114, 0.16);
-    font-size: 13px;
-    letter-spacing: .12em;
-    color: rgba(255, 255, 255, .3);
+    flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
+    border-top: 1px dashed rgba(120, 92, 52, .3);
+    font-size: 12.5px; letter-spacing: .16em; text-indent: .16em;
+    color: rgba(76, 60, 38, .45);
   }
   #empty.hidden { display: none; }
 
   .resize-edge {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 8px;
-    cursor: ns-resize;
-    touch-action: none;
-    -webkit-app-region: no-drag;
-    z-index: 5;
+    position: absolute; left: 0; right: 0; bottom: 0; height: 8px;
+    cursor: ns-resize; touch-action: none; -webkit-app-region: no-drag; z-index: 5;
   }
   .resize-corner {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    width: 18px;
-    height: 18px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 10px;
-    color: rgba(232, 195, 122, .5);
-    cursor: nwse-resize;
-    touch-action: none;
-    -webkit-app-region: no-drag;
-    opacity: 0;
-    transition: opacity .15s;
-    z-index: 6;
+    position: absolute; right: 1px; bottom: 1px; width: 16px; height: 16px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; color: rgba(110, 86, 50, .6);
+    cursor: nwse-resize; touch-action: none; -webkit-app-region: no-drag;
+    opacity: 0; transition: opacity .15s; z-index: 6;
   }
-  #changes:hover .resize-corner { opacity: 1; }
-</style>
+  #changes:hover .resize-corner { opacity: 1; }</style>
 </head>
 <body>
 <section id="changes">
