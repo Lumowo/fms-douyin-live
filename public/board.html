@@ -338,6 +338,11 @@ function kvRows(detail) {
   return rows;
 }
 
+function nameOf(id) {
+  const hit = lastCards.find((c) => c && (c.id === id || String(c.id) === String(id)));
+  return hit && hit.name ? hit.name : `#${id}`;
+}
+
 function warLines(wars, selfId) {
   if (!Array.isArray(wars) || !wars.length) return [];
   return wars.slice(0, 4).map((w) => {
@@ -350,7 +355,7 @@ function warLines(wars, selfId) {
       if (typeof w[k] === 'number') ids.push(w[k]);
     }
     const opp = ids.find((id) => id !== selfId);
-    if (opp != null) return `交战 · #${opp}`;
+    if (opp != null) return `交战 · ${nameOf(opp)}`;
     return '交战 · 对手不明';
   });
 }
