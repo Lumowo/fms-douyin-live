@@ -402,7 +402,7 @@ pub async fn api_gifts(state: State<'_, std::sync::Arc<AppState>>) -> Result<Val
         "rules": config.gift_rules,
         "actions": actions::actions_map(),
         "audienceActions": actions::audience_map(),
-        "hostOnly": actions::HOST_ONLY,
+        "hostOnly": actions::host_only_list(),
         "actionDetails": actions::details_map(),
         "names": names,
         "seen": seen,

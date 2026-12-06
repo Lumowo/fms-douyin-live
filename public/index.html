@@ -1637,7 +1637,7 @@ async function loadGifts() {
   }
   giftActions = data.actions || {};
   giftActionDetails = data.actionDetails || {};
-  // 礼物下拉只列对观众开放的动作；吞并/独立/内战留给主播手动测试按钮
+  // 礼物下拉只列观众席那 6 个动作；其余留给主播手动测试按钮
   const audienceActions = data.audienceActions || giftActions;
   const hostOnlySet = new Set(data.hostOnly || []);
 

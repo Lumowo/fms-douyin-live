@@ -405,10 +405,11 @@ pub async fn execute_gift(
     };
     let intent = catalog::intent(&action);
 
-    // 拦第一道：改地图结构的动作（吞并/独立/内战）只给主播手动用。
-    // 一个刷屏号能靠礼物把整局版图搞烂，所以礼物链路直接不认这几个。
+    // 拦第一道：观众席只开 6 个动作（见 catalog::AUDIENCE）。
+    // 外交慢变量、换首领、注资、改地图结构这些都只给主播手动用，
+    // 礼物链路在这里直接不认，避免观众花了钱却看不出发生了什么。
     if !from_test && !catalog::audience_allowed(&action) {
-        let message = format!("{name} 想{intent}，但这个操作不对观众开放");
+        let message = format!("{name} 想{intent}，但这个操作只归主播，不对观众开放");
         state.push_event(
             FmsEvent::new(kind, message.clone())
                 .with_viewer(name)

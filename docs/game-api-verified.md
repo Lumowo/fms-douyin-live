@@ -232,11 +232,32 @@ const sel = await host.sim.query('mapSelection', { provinceId: 168 });
 礼物链路上已经在执行前查 `overlordId`（渲染帧字段），是附庸就当场拒绝并说明，
 不再让它打到游戏里失败。
 
-### 9.3 观众可见范围
+### 9.3 观众可见范围（白名单：只开 6 个）
 
-`annex` / `independence` / `civilWar` 三个会永久改地图结构（灭国 / 独立 / 裂国），
-定为**仅主播**：`catalog::audience_allowed()` 在礼物链路上直接拦，
-前端礼物下拉用 `api_gifts.audienceActions`（不含这三个），主播手动测试按钮仍可全量调用。
+21 个动作里，**观众席只留 6 个**，改成白名单实现（`catalog::AUDIENCE`），
+不在名单里的一律拦，而不是像早期那样"排除三个"：
+
+| 白名单动作 | key | 观众看得见的变化 |
+|---|---|---|
+| 增兵 | `placeArmy` | 首都多一支军团，地图上多一面军旗 |
+| 反腐 | `lowerCorruption` | 国运档位降一档（靠战报文字播报） |
+| 宣战 | `declareWar` | 地图出现交战标记、边界压力 |
+| 掠夺 | `goldRaid` | 对手国库数字当场变少 |
+| 挥师 | `armyAssault` | 军旗开始行军，目标省份出现进攻状态 |
+| 斩军 | `armyRout` | 敌军团的兵力数字掉三成多 |
+
+其余 15 个（`ceasefire` / `alliance` / `vassalize` / `expand` / `annex` / `tradeAgreement` /
+`cancelTrade` / `releaseVassal` / `exitAlliance` / `dissolveAlliance` / `independence` /
+`inciteRebellion` / `civilWar` / `appointLeader` / `nationGold`）是**主播专用**：
+礼物链路在 `handle_gift` 里直接拦，前端礼物下拉只列这 6 个，
+`api_gifts.hostOnly` 返回全部 15 个 key，规则表里已有行会加「仅主播，观众不触发」后缀，
+主播的测试按钮仍可全量调用 21 个。
+
+取舍理由：观众点下去 30 秒内要能看见"地图变了 / 有人吃亏 / 结果不可预测"。
+外交慢变量（贸易、同盟、放附庸）和换首领都过不了这一关——观众花了钱却看不出发生了什么，
+不如收进主播面板，在剧情节点手动放。
+
+`lowerCorruption` 的配额默认 2 次 / 60 秒 / 单次 1 档，与其它动作一样走 `rules::guard`。
 ### 9.4 军事层：挥师与斩军（21 个动作）
 
 军事动作全部是 **intent 通道**，和金币一样不能走 `editor.editObject`，必须 `sim.dispatch`。

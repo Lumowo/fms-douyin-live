@@ -26,15 +26,40 @@ pub const ACTIONS: [(&str, &str); 21] = [
     ("armyRout", "斩军：重创一支敌国军团，砍掉半数兵力"),
 ];
 
-/// 只给主播手动用、不对观众开放的动作。
+/// 观众席只留 6 个动作：礼物与弹幕链路一律按这个白名单放行。
 ///
-/// 这三个都会永久改变地图结构（灭国 / 独立 / 裂成两国），
-/// 一个刷屏号就能把一局的版图搞烂，所以礼物与弹幕链路一律拦掉。
-pub const HOST_ONLY: [&str; 3] = ["annex", "independence", "civilWar"];
+/// 取舍标准是「观众点下去 30 秒内，地图上看得见、有人吃亏、结果不可预测」：
+/// 增兵会加一面军旗、挥师会让军旗动起来、斩军直接掉兵、宣战会出交战标记、
+/// 掠夺会让对方国库数字变少、反腐改的是国运档位（配合战报文字播报）。
+///
+/// 其余 15 个（外交慢变量、改地图结构、换首领、注资、放附庸等）只留在
+/// 主播面板手动调，观众看不到下拉项，礼物链路会直接拦。
+pub const AUDIENCE: [&str; 6] = [
+    "placeArmy",
+    "lowerCorruption",
+    "declareWar",
+    "goldRaid",
+    "armyAssault",
+    "armyRout",
+];
 
-/// 观众能不能触发这个动作。
+/// 只给主播手动用、不对观众开放的动作。
+pub fn host_only(action: &str) -> bool {
+    !audience_allowed(action)
+}
+
+/// 观众能不能触发这个动作（白名单，不在名单里的一律拦）。
 pub fn audience_allowed(action: &str) -> bool {
-    !HOST_ONLY.contains(&action)
+    AUDIENCE.contains(&action)
+}
+
+/// 主播专用动作列表（前端给规则表已有行打「仅主播」后缀用）
+pub fn host_only_list() -> Vec<&'static str> {
+    ACTIONS
+        .iter()
+        .map(|(key, _)| *key)
+        .filter(|key| host_only(key))
+        .collect()
 }
 
 /// 动作详细说明（规则悬浮提示与新增规则说明共用）
@@ -59,7 +84,7 @@ pub const ACTION_DETAILS: [(&str, &str); 21] = [
     ("nationGold", "直接给该势力国库加一笔金币（默认 800），国库数字会立刻变化，不经过月结算。"),
     ("goldRaid", "从对手国库划走一笔金币（默认 800）转入该势力：优先挑正在交战的对手，没有交战则挑版图最大的；对方余额不足时按实际余额转移。"),
     ("armyAssault", "挑本国一支现役军团，下令进攻当前交战对手里最弱的一国：优先该敌国与本国接壤的省份，不接壤时直接打它的首府。没有交战对手或本国无兵时不生效。"),
-    ("armyRout", "从当前交战对手的军团里挑兵力最多的一支，直接砍掉其约半数兵力（按 50% 结算，至少 1 人）。没有交战或对手无兵时不生效。"),
+    ("armyRout", "从当前交战对手的军团里挑兵力最多的一支，砍掉约 35% 兵力（按十人单位换算，至少 1 个单位）。没有交战或对手无兵时不生效。"),
 ];
 
 pub fn is_valid(action: &str) -> bool {
@@ -85,7 +110,7 @@ pub fn details_map() -> serde_json::Map<String, serde_json::Value> {
         .collect()
 }
 
-/// 只给观众看的动作表：礼物下拉用它，吞并/独立/内战不会出现在里面。
+/// 只给观众看的动作表：礼物下拉用它，只列白名单里的 6 个。
 pub fn audience_map() -> serde_json::Map<String, serde_json::Value> {
     ACTIONS
         .iter()
@@ -121,4 +146,27 @@ pub fn intent(action: &str) -> String {
         other => other,
     }
     .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audience_is_exactly_six() {
+        assert_eq!(AUDIENCE.len(), 6);
+        for k in ["placeArmy", "lowerCorruption", "declareWar", "goldRaid", "armyAssault", "armyRout"] {
+            assert!(audience_allowed(k), "{k} 应该在观众白名单里");
+            assert!(is_valid(k), "{k} 不在 ACTIONS 里");
+        }
+        for k in ["appointLeader", "nationGold", "annex", "civilWar", "ceasefire", "expand"] {
+            assert!(!audience_allowed(k), "{k} 不该对观众开放");
+        }
+    }
+
+    #[test]
+    fn audience_and_host_only_cover_all_actions() {
+        assert_eq!(host_only_list().len() + AUDIENCE.len(), ACTIONS.len());
+        assert_eq!(audience_map().len(), AUDIENCE.len());
+    }
 }
