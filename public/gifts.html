@@ -4,169 +4,125 @@
 <meta charset="utf-8" />
 <title>玩法与礼物说明</title>
 <style>
+/* 纸本舆图 · 玩法与礼物说明（与势力盘同一套质感） */
   * { box-sizing: border-box; }
   html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    background: transparent;
-    overflow: hidden;
-    color: #fff;
-    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    color: #2B241D;
+    font-family: "Source Han Serif SC", "Songti SC", "SimSun", "Microsoft YaHei UI", serif;
     -webkit-font-smoothing: antialiased;
   }
 
   #changes {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 10px 14px 16px;
-    border-radius: 10px;
-    background: rgba(12, 10, 8, 0.64);
-    border: 1px solid rgba(224, 184, 114, 0.18);
-    backdrop-filter: blur(9px);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, .36);
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    padding: 9px 13px 14px;
+    border-radius: 6px;
+    background:
+      radial-gradient(120% 90% at 50% 0%, rgba(255, 252, 240, .94), rgba(239, 227, 200, .97) 62%, rgba(226, 211, 178, .98)),
+      repeating-linear-gradient(0deg, rgba(120, 96, 60, .028) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(90deg, rgba(120, 96, 60, .022) 0 1px, transparent 1px 4px);
+    border: 1px solid rgba(60, 48, 32, .46);
+    box-shadow:
+      0 10px 28px rgba(20, 14, 6, .38),
+      inset 0 0 0 1px rgba(255, 250, 236, .6),
+      inset 0 0 34px rgba(150, 118, 70, .16);
     -webkit-app-region: drag;
     cursor: move;
   }
+  #changes::before {
+    content: ""; position: absolute; inset: 4px;
+    border: 1px solid rgba(80, 62, 38, .26);
+    border-radius: 3px; pointer-events: none;
+  }
 
   .head {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 8px;
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: .06em;
-    color: #f0cd8b;
-    opacity: .96;
-    flex: 0 0 auto;
+    position: relative; display: flex; align-items: center; justify-content: center;
+    margin: 1px 0 9px; flex: 0 0 auto;
+    font-size: 14px; font-weight: 700;
+    letter-spacing: .28em; text-indent: .28em; color: #3A2F22;
+    text-shadow: 0 1px 0 rgba(255, 252, 242, .8);
+  }
+  .head::after {
+    content: "❖"; position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%);
+    font-size: 8px; color: rgba(168, 53, 42, .55); letter-spacing: 0; text-indent: 0;
   }
   .head .grip {
-    position: absolute;
-    left: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 13px;
-    letter-spacing: 0;
-    color: rgba(232, 195, 122, .55);
-    opacity: 0;
-    transition: opacity .15s;
+    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    font-size: 12px; letter-spacing: 0; text-indent: 0;
+    color: rgba(70, 55, 35, .45); opacity: 0; transition: opacity .15s;
   }
   .head .close {
-    position: absolute;
-    right: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    -webkit-app-region: no-drag;
-    border: 0;
-    background: transparent;
-    color: #9b9384;
-    font-size: 13px;
-    line-height: 1;
-    padding: 3px 6px;
-    border-radius: 5px;
-    cursor: pointer;
-    opacity: 0;
+    position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+    -webkit-app-region: no-drag; border: 0; background: transparent;
+    color: rgba(70, 55, 35, .5); font-size: 12px; line-height: 1; padding: 3px 5px;
+    border-radius: 3px; cursor: pointer; opacity: 0; font-family: inherit;
     transition: opacity .15s, background .12s, color .12s;
-    font-family: inherit;
   }
   #changes:hover .head .grip,
   #changes:hover .head .close { opacity: 1; }
-  .head .close:hover { background: #b8392c; color: #fff; }
+  .head .close:hover { background: #A8352A; color: #FBF3E2; }
 
-  .block {
-    flex: 0 0 auto;
-    margin-bottom: 9px;
-  }
+  .block { flex: 0 0 auto; margin-bottom: 8px; }
   .block-title {
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: .16em;
-    color: rgba(232, 195, 122, .78);
-    margin-bottom: 5px;
+    display: flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 700; letter-spacing: .2em;
+    color: #8F2C22; margin-bottom: 4px; padding-bottom: 3px;
+    border-bottom: 1px solid rgba(168, 53, 42, .28);
+  }
+  .block-title::before {
+    content: ""; width: 3px; height: 12px; border-radius: 1px;
+    background: #A8352A; flex: 0 0 auto;
   }
   .rule {
-    font-size: 12.5px;
-    line-height: 1.6;
-    color: rgba(255, 255, 255, .66);
-    white-space: normal;
-    word-break: break-word;
+    font-size: 12.5px; line-height: 1.62;
+    color: #3B3021;
+    white-space: normal; word-break: break-word;
   }
-  .rule b { color: #e8c37a; font-weight: 600; }
+  .rule b { color: #8F2C22; font-weight: 700; }
 
   #list {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    margin-top: 1px;
-    padding: 2px 2px 0 0;
-    overflow-x: hidden;
-    overflow-y: auto;
+    flex: 1 1 auto; min-height: 0;
+    display: flex; flex-direction: column; gap: 6px;
+    margin-top: 2px; padding: 2px 2px 0 0;
+    overflow-x: hidden; overflow-y: auto;
     overscroll-behavior: contain;
-    -webkit-app-region: no-drag;
-    cursor: default;
+    -webkit-app-region: no-drag; cursor: default;
   }
-  #list::-webkit-scrollbar { width: 5px; }
-  #list::-webkit-scrollbar-thumb { background: rgba(224, 184, 114, .3); border-radius: 3px; }
-  #list::-webkit-scrollbar-thumb:hover { background: rgba(224, 184, 114, .55); }
+  #list::-webkit-scrollbar { width: 4px; }
+  #list::-webkit-scrollbar-thumb { background: rgba(90, 70, 45, .35); border-radius: 2px; }
+  #list::-webkit-scrollbar-thumb:hover { background: rgba(90, 70, 45, .55); }
   #list::-webkit-scrollbar-track { background: transparent; }
 
   .item {
-    font-size: 13px;
-    line-height: 1.55;
-    color: rgba(255, 255, 255, .72);
-    word-break: break-word;
-    flex: 0 0 auto;
+    font-size: 12.5px; line-height: 1.58;
+    color: #3B3021;
+    word-break: break-word; flex: 0 0 auto;
+    padding-left: 8px; border-left: 1px solid rgba(120, 92, 52, .35);
   }
-  .item b { color: #f0cd8b; font-weight: 600; }
-  .item .arr { color: rgba(224, 184, 114, .45); margin: 0 6px; }
-  .item .act { color: rgba(255, 255, 255, .86); }
-  .muted { font-size: 12.5px; line-height: 1.6; color: rgba(255, 255, 255, .38); }
+  .item b { color: #8F2C22; font-weight: 700; }
+  .item .arr { color: rgba(120, 92, 52, .55); margin: 0 5px; }
+  .item .act { color: #2B241D; }
+  .muted { font-size: 12px; line-height: 1.6; color: rgba(76, 60, 38, .55); }
 
   .foot {
-    margin-top: 7px;
-    padding-top: 6px;
-    border-top: 1px dashed rgba(224, 184, 114, .16);
-    font-size: 11px;
-    color: rgba(255, 255, 255, .3);
-    flex: 0 0 auto;
-    -webkit-app-region: no-drag;
+    margin-top: 7px; padding-top: 6px;
+    border-top: 1px dashed rgba(120, 92, 52, .3);
+    font-size: 10px; letter-spacing: .02em; color: rgba(76, 60, 38, .55);
+    flex: 0 0 auto; -webkit-app-region: no-drag;
   }
 
   .resize-edge {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 8px;
-    cursor: ns-resize;
-    touch-action: none;
-    -webkit-app-region: no-drag;
-    z-index: 5;
+    position: absolute; left: 0; right: 0; bottom: 0; height: 8px;
+    cursor: ns-resize; touch-action: none; -webkit-app-region: no-drag; z-index: 5;
   }
   .resize-corner {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    width: 18px;
-    height: 18px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 10px;
-    color: rgba(232, 195, 122, .5);
-    cursor: nwse-resize;
-    touch-action: none;
-    -webkit-app-region: no-drag;
-    opacity: 0;
-    transition: opacity .15s;
-    z-index: 6;
+    position: absolute; right: 1px; bottom: 1px; width: 16px; height: 16px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; color: rgba(110, 86, 50, .6);
+    cursor: nwse-resize; touch-action: none; -webkit-app-region: no-drag;
+    opacity: 0; transition: opacity .15s; z-index: 6;
   }
   #changes:hover .resize-corner { opacity: 1; }
 </style>
