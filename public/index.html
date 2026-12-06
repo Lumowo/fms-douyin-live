@@ -1637,7 +1637,7 @@ async function loadGifts() {
   }
   giftActions = data.actions || {};
   giftActionDetails = data.actionDetails || {};
-  // 礼物下拉只列观众席那 6 个动作；其余留给主播手动测试按钮
+  // 礼物下拉列观众能用的动作（旧版 16 个全开，等于全部）；hostOnly 现在恒空
   const audienceActions = data.audienceActions || giftActions;
   const hostOnlySet = new Set(data.hostOnly || []);
 

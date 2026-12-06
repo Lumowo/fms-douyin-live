@@ -346,9 +346,6 @@ fn is_visible_action(action: &str) -> bool {
             | "annex"
             | "civilWar"
             | "inciteRebellion"
-            | "appointLeader"
-            | "armyAssault"
-            | "armyRout"
     )
 }
 
@@ -405,9 +402,9 @@ pub async fn execute_gift(
     };
     let intent = catalog::intent(&action);
 
-    // 拦第一道：观众席只开 6 个动作（见 catalog::AUDIENCE）。
-    // 外交慢变量、换首领、注资、改地图结构这些都只给主播手动用，
-    // 礼物链路在这里直接不认，避免观众花了钱却看不出发生了什么。
+    // 拦第一道：观众席白名单（catalog::audience_allowed）。
+    // 旧版 16 个动作是全开的，这个闸门现在等于放行；
+    // 留着是为了以后要收窄时只改 catalog 一处，礼物链路自动跟着拦。
     if !from_test && !catalog::audience_allowed(&action) {
         let message = format!("{name} 想{intent}，但这个操作只归主播，不对观众开放");
         state.push_event(
@@ -501,7 +498,6 @@ pub async fn execute_gift(
     let opts = ExecOpts {
         count: config.army_count(),
         unit_key: config.army.unit_key.clone(),
-        amount: 0.0,
     };
 
     // 配额闸门：「每分钟几次」「这个势力刚被操作过没有」「单次数量上限」
@@ -660,66 +656,6 @@ pub async fn execute_gift(
                 change_text = format!("让「{target}」爆发内战");
                 format!("{name} 让「{}」的邻国「{target}」爆发内战", member.nation_name)
             }
-            "appointLeader" => {
-                let who = result.get("leaderName").and_then(|v| v.as_str()).unwrap_or_default();
-                let age = result.get("age").and_then(|v| v.as_u64()).unwrap_or(0);
-                change_text = format!("新首领「{who}」{age} 岁上任");
-                format!("{name} 把「{}」的当家人换成了「{who}」（{age} 岁）", member.nation_name)
-            }
-            "nationGold" => {
-                let amount = result.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let gained = result.get("gained").and_then(|v| v.as_f64());
-                let before = result.get("before").and_then(|v| v.as_f64());
-                let after = result.get("after").and_then(|v| v.as_f64());
-                change_text = format!("国库 +{}", fmt1(gained.unwrap_or(amount)));
-                match (before, after) {
-                    (Some(b), Some(a)) => format!(
-                        "{name} 给「{}」国库注资 {} 金币（{} → {}）",
-                        member.nation_name,
-                        fmt1(amount),
-                        fmt1(b),
-                        fmt1(a)
-                    ),
-                    _ => format!("{name} 给「{}」国库注资 {} 金币", member.nation_name, fmt1(amount)),
-                }
-            }
-            "goldRaid" => {
-                let from = result.get("fromName").and_then(|v| v.as_str()).unwrap_or("对手");
-                let amount = result.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let gained = result.get("gained").and_then(|v| v.as_f64()).unwrap_or(amount);
-                let at_war = result.get("atWar") == Some(&Value::Bool(true));
-                let how = if at_war { "交战对手" } else { "最富邻邦" };
-                change_text = format!("从「{from}」抢走 {}", fmt1(gained));
-                format!(
-                    "{name} 让「{}」从{how}「{from}」国库抢走 {} 金币",
-                    member.nation_name,
-                    fmt1(gained)
-                )
-            }
-            "armyAssault" => {
-                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or("敌国");
-                let province = result.get("targetProvince").and_then(|v| v.as_str()).unwrap_or_default();
-                let place = if province.is_empty() { target.to_string() } else { format!("{target}·{province}") };
-                change_text = format!("军团杀向「{place}」");
-                format!("{name} 下令「{}」的军团杀向「{place}」", member.nation_name)
-            }
-            "armyRout" => {
-                let target = result.get("targetName").and_then(|v| v.as_str()).unwrap_or("敌军");
-                let before = result.get("before").and_then(|v| v.as_f64());
-                let lost = result.get("lost").and_then(|v| v.as_f64());
-                change_text = match lost {
-                    Some(l) => format!("重创「{target}」一支军团，折兵 {}", fmt1(l)),
-                    None => format!("重创「{target}」一支军团"),
-                };
-                match (before, lost) {
-                    (Some(b), Some(l)) => format!(
-                        "{name} 一击重创「{target}」的军团，{} → {} 兵",
-                        fmt1(b),
-                        fmt1((b - l).max(0.0))
-                    ),
-                    _ => format!("{name} 一击重创「{target}」的军团"),
-                }
-            }
             other => format!("{name} 触发 {other}"),
         }
     };
@@ -860,7 +796,6 @@ async fn like_reward(
     let opts = ExecOpts {
         count: army,
         unit_key: config.army.unit_key.clone(),
-        amount: 0.0,
     };
     let result = state.game.execute("placeArmy", member.nation_id, &opts).await;
     if result.get("ok") != Some(&Value::Bool(true)) {

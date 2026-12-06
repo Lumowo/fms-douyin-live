@@ -198,24 +198,37 @@ const sel = await host.sim.query('mapSelection', { provinceId: 168 });
 
 ---
 
-## 9. 动作层：19 个动作与两道闸门（2026-12-06 补测）
+## 9. 动作层：16 个动作（2026-12-06 回滚到旧版）
 
-### 9.1 新接的三个动作
+v2 一度把动作扩到 21 个（换首领 / 注资 / 掠夺 / 挥师 / 斩军），实测下来
+**直播里不好用**：目标不可解释（观众不知道打的是谁）、画面上看不出变化、
+花钱没反馈。所以整套撤回，动作表逐字沿用了旧版
+`fms-douyin-live\src-tauri\src\actions.rs` 的那 16 个，执行层也回到旧版那套
+`editor.editObject` 模板。撤回的五个动作的通道结论仍留在 9.4，以后要重接不用再摸一遍。
 
-| 动作 key | 用到的通道 | 实测结果 |
+### 9.1 16 个动作与观众可见的变化
+
+| 动作 key | 通道 | 观众看得见的变化 |
 |---|---|---|
-| `appointLeader` | `sim.query('leaderCandidates',{nationId})` → `editor.editObject({type:'nation_action', action:'appoint-leader', characterId})` | 成功：莱奥斯首领「维托里奥 卡鲁索」→「维尔纳 贝克」，`changed:true`，`leaderCandidates.leaderId` 同步变成 3464 |
-| `nationGold` | `sim.dispatch([{type:'nation_gold_delta', nationId, amount}])` | 成功：国库 −21736 → −20936（+800） |
-| `goldRaid` | `sim.dispatch([{type:'nation_gold_transfer', fromNationId, toNationId, amount, reason}])` | 成功：松德高 54929 → 54129，本国 +800 |
+| `placeArmy` | `editObject{nation_action:place-army}` | 首都多一支军团，地图上多一面军旗 |
+| `lowerCorruption` | `editNationMetadata{destiny}` | 国运档位降一档（靠战报文字播报） |
+| `ceasefire` | `editObject{nation_action:ceasefire}` | 交战标记消失 |
+| `declareWar` | `editObject{nation_action:declare-war}` | 出现交战标记、边界压力 |
+| `alliance` | `editObject{nation_action:alliance}` | 两国关系变化、同盟线 |
+| `vassalize` | `editObject{nation_action:vassalize}` | 弱国颜色并入宗主国体系 |
+| `expand` | `editObject{nation_action:expand}` | 版图多一块 |
+| `annex` | `editObject{nation_action:annex}` | 一国的地块整片换色 |
+| `tradeAgreement` | `editObject{nation_action:trade-agreement}` | 贸易路线出现 |
+| `cancelTrade` | `editObject{nation_action:cancel-trade}` | 贸易路线消失 |
+| `releaseVassal` | `editObject{nation_action:release-vassal}` | 附庸独立出颜色 |
+| `exitAlliance` | `editObject{nation_action:exit-alliance}` | 同盟线断开 |
+| `dissolveAlliance` | `editObject{nation_action:dissolve-alliance}` | 整个同盟解散 |
+| `independence` | `editObject{nation_action:independence}` | 附庸脱离宗主国 |
+| `inciteRebellion` | `editObject{nation_action:incite-rebellion}` | 邻国某省出现叛乱 |
+| `civilWar` | `editObject{nation_action:civil-war}` | 邻国分裂成两色 |
 
-**关键坑：金库类 intent 不能用 `editor.editObject`。** 直接调会抛
-`当前宿主没有对象编辑命令通路`——`editObject` 只放行编辑器作用域内的 intent，
-`nation_gold_delta` / `nation_gold_transfer` 必须走 `sim.dispatch`。
-
-**另一个坑：`sim.dispatch` 对金库 intent 返回 `[null]`**（handler 没有返回值），
-所以「成功与否」不能看返回值，得用 `sim.query('inspector', {})` 读
-`nations[].gold` 做前后对比。`inspector` 每行形如
-`{id, name, color, provinces, population, gold, destiny, armies, strength, blank}`。
+金库、军队这两类**永远走不了 `editObject`**（见 9.4），旧版 16 个里也没有它们，
+所以现在整张表都是 `editObject` 单通道，返回 `{ok, changed, notice:{k}}`。
 
 ### 9.2 附庸的真实限制（`VassalNeedIndependence`）
 
@@ -225,73 +238,74 @@ const sel = await host.sim.query('mapSelection', { provinceId: 168 });
 
 `declareWar`、`alliance`、`vassalize`、`annex`、`ceasefire`、`civilWar`、`exitAlliance`
 
-其余（增兵、扩张、反腐、煽动叛乱、换首领、注资、掠夺、贸易、废贸易、放附庸、解散同盟）
+其余（增兵、扩张、反腐、煽动叛乱、贸易、废贸易、放附庸、解散同盟、独立）
 不受附庸身份影响。当前存档实测有 4 个附庸：卡恩堡→莱奥斯、伊夫雷亚→莱奥斯、
 菲尼克西亚→莱奥斯、斯科皮奥斯→42。
 
 礼物链路上已经在执行前查 `overlordId`（渲染帧字段），是附庸就当场拒绝并说明，
 不再让它打到游戏里失败。
 
-### 9.3 观众可见范围（白名单：只开 6 个）
+### 9.3 观众可见范围：旧版 16 个全开
 
-21 个动作里，**观众席只留 6 个**，改成白名单实现（`catalog::AUDIENCE`），
-不在名单里的一律拦，而不是像早期那样"排除三个"：
-
-| 白名单动作 | key | 观众看得见的变化 |
-|---|---|---|
-| 增兵 | `placeArmy` | 首都多一支军团，地图上多一面军旗 |
-| 反腐 | `lowerCorruption` | 国运档位降一档（靠战报文字播报） |
-| 宣战 | `declareWar` | 地图出现交战标记、边界压力 |
-| 掠夺 | `goldRaid` | 对手国库数字当场变少 |
-| 挥师 | `armyAssault` | 军旗开始行军，目标省份出现进攻状态 |
-| 斩军 | `armyRout` | 敌军团的兵力数字掉三成多 |
-
-其余 15 个（`ceasefire` / `alliance` / `vassalize` / `expand` / `annex` / `tradeAgreement` /
-`cancelTrade` / `releaseVassal` / `exitAlliance` / `dissolveAlliance` / `independence` /
-`inciteRebellion` / `civilWar` / `appointLeader` / `nationGold`）是**主播专用**：
-礼物链路在 `handle_gift` 里直接拦，前端礼物下拉只列这 6 个，
-`api_gifts.hostOnly` 返回全部 15 个 key，规则表里已有行会加「仅主播，观众不触发」后缀，
-主播的测试按钮仍可全量调用 21 个。
-
-取舍理由：观众点下去 30 秒内要能看见"地图变了 / 有人吃亏 / 结果不可预测"。
-外交慢变量（贸易、同盟、放附庸）和换首领都过不了这一关——观众花了钱却看不出发生了什么，
-不如收进主播面板，在剧情节点手动放。
+`catalog::audience_allowed()` 现在等价于 `is_valid()`，16 个全部对观众开放；
+`host_only_list()` 恒为空，前端规则表不会再加「仅主播」后缀。
+闸门代码留在 `handle_gift` 里（`catalog::audience_allowed` 一处判断），
+以后要收窄只改 catalog，礼物链路自动跟着拦。
 
 `lowerCorruption` 的配额默认 2 次 / 60 秒 / 单次 1 档，与其它动作一样走 `rules::guard`。
-### 9.4 军事层：挥师与斩军（21 个动作）
 
-军事动作全部是 **intent 通道**，和金币一样不能走 `editor.editObject`，必须 `sim.dispatch`。
-返回同样是 `[null]`，效果要靠回读确认：军队用 `sim.query('army', { id })`。
+**反腐的读法已修**：旧脚本读 `sim.query('nationEditor',{nationId})`，
+当前游戏版本该查询**恒返回 null**，照抄旧版会报「该势力无效」。
+新写法先读 `sim.query('inspector',{})` 的 `nations[].destiny`，
+读不到再退回 `nationEditor`。真机实测（107 号珀耳塞福斯）：
+63.33（中度腐败）→ 69（轻度腐败），`editNationMetadata` 返回
+`{ok:true, before:{destiny:63.33}, after:{destiny:69}}`。
+回读若拿到旧值（inspector 缓存未刷），按目标档位报数，不按回读报。
+### 9.4 已退役的五个动作：通道结论留档
 
-`sim.query('army', { id })` 的关键字段：
+这五个动作本身已经撤掉，但下面这些通道是实测有效的，以后要重接直接用。
+
+**换首领**：`sim.query('leaderCandidates',{nationId})` → `editor.editObject({type:'nation_action', action:'appoint-leader', characterId})`。
+实测莱奥斯首领「维托里奥 卡鲁索」→「维尔纳 贝克」，`changed:true`，
+`leaderCandidates.leaderId` 同步变成 3464。
+`leaderCandidates` 返回 `{nationId, leaderId, politicalSystem, rulerTitle,
+families:[{id,surname,color,ruling,influence,candidates:[{id,name,age,gender,
+charisma,military,diplomacy,administration,traits,isLeader}]}]}`——想做到「指定某个人当首领」
+只能靠这个列表编号让观众点。
+
+**金库类**：`{type:'nation_gold_delta', nationId, amount}`、
+`{type:'nation_gold_transfer', fromNationId, toNationId, amount, reason}`，
+实测注资 国库 −21736 → −20936（+800）、掠夺 松德高 54929 → 54129。
+**这两个 intent 不能用 `editor.editObject`**，直接调会抛
+`当前宿主没有对象编辑命令通路`——`editObject` 只放行编辑器作用域内的 intent，
+金库/军队必须走 `sim.dispatch`。
+**`sim.dispatch` 对金库 intent 返回 `[null]`**（handler 没有返回值），
+所以成功与否不能看返回值，得用 `sim.query('inspector', {})` 读
+`nations[].gold` 做前后对比。`inspector` 每行形如
+`{id, name, color, provinces, population, gold, destiny, armies, strength, blank}`。
+
+**军队查询**：`sim.query('army', { id })` 的关键字段
 `{id, ordinal, nationId, nationName, state, type, order, provinceId, provinceName,
 destinationProvinceId, attackProvinceId, status:{kind,provinceId,provinceName}, troops,
 maxTroops, power, units:[{type,count,max,morale}], enemiesDestroyed, campaigns}`。
-注意参数键是 **`id`**（`{armyId}` 返回 `null`）。
-
+参数键是 **`id`**（`{armyId}` 返回 `null`）。
 渲染帧 `armies[]` 每项只有
 `{id, nationId, x, y, state, provinceId, targetProvinceId, attackTargetPid, unitTypeId,
 unitKey, isEmergencyCall, atSea, isAttacking, playerOrderPid, playerOrderHold}`——
 **没有 troops**，要兵力必须逐个 query。
 
-**挥师 `armyAssault`**：挑本国一支军团 → `{type:'army_attack_order', armyId, targetPid}`，
-目标取当前交战对手里省份最少的一国，优先它和本国接壤的省份，否则打首府。
-实测（莱奥斯 id=29 → 卡恩堡 id=10 首府 190 多库姆斯克）：
-军团 3256 从 `state:idle` 变成 `state:moving`，
-`destinationProvinceId` / `attackProvinceId` 都变成 190，
-`status.kind` 变成 `goingToAttack`。
-**注意 `order` 字段不会变**（本来就是 `attack_enemy_province`），
+**挥师**：`{type:'army_attack_order', armyId, targetPid}`。
+实测军团 3256 从 `state:idle` 变成 `state:moving`，
+`destinationProvinceId` / `attackProvinceId` 都变成 190，`status.kind` 变成 `goingToAttack`。
+注意 `order` 字段不会变（本来就是 `attack_enemy_province`），
 不能用它判断命令是否生效，要看 `attackProvinceId`。
 
-**斩军 `armyRout`**：`{type:'damage_army', armyId, amount, statAmount}`，
-打在交战对手兵力最多的一支军团上。
-
-**关键坑：`amount` 不是人头数，是「十人单位」，实际掉兵 = amount × 10。**
+**斩军**：`{type:'damage_army', armyId, amount, statAmount}`。
+**`amount` 不是人头数，是「十人单位」，实际掉兵 = amount × 10。**
 实测同一支 1000 兵的军团：amount 5 → 剩 950、10 → 剩 900、25 → 剩 750、50 → 剩 500。
-所以按人头写会夸张 10 倍：拿 1500 打 3000 兵的军团会把它整支打没（实测 7225 号直接消失）。
-正确换算：`amount = troops / 10 * 比例`；默认 35%，
-实测 3000 兵 → amount 105 → 剩 1950，误差为 0。
+按人头写会夸张 10 倍（拿 1500 打 3000 兵的军团会把它整支打没）。
+被打残的军团会进入 `state:reorganizing`；`damage_army` 在交战状态下可能同时
+触发同回合交战结算，所以报文里的「掉多少兵」一律用**前后回读的真实差值**。
 
-两道副作用：被打残的军团会进入 `state:reorganizing`（回城补员）；
-`damage_army` 在交战状态下可能同时触发同回合的交战结算，所以报文里的
-「掉多少兵」一律用**前后回读的真实差值**，不用计划值。
+**镜头不跟势力**：`host.setCameraFollow({kind,id})` 只认 `army` / `navy`，
+传 `nation` / `province` 会直接取消跟随。
