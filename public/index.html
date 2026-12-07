@@ -2973,7 +2973,7 @@ function boardNum(v) {
   const n = Number(v);
   if (!Number.isFinite(n)) return String(v);
   if (Math.abs(n) >= 100000000) return (n / 100000000).toFixed(1) + ' 亿';
-  if (Math.abs(n) >= 1000000) return (n / 10000).toFixed(1) + ' 万';
+  if (Math.abs(n) >= 100000) return (n / 10000).toFixed(1) + ' 万';
   return n.toLocaleString('zh-CN');
 }
 
