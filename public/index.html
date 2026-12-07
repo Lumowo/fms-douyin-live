@@ -1711,8 +1711,8 @@ function renderConn(state) {
   const cookieBox = document.getElementById('douyinCookie');
   if (cookieBox && !cookieBox.value.trim()) {
     cookieBox.placeholder = dy?.hasCookie
-      ? '已保存登录 Cookie（留空继续用它，想换就整行覆盖）'
-      : '把浏览器里 douyin.com 的 Cookie 整行粘进来；留空就用匿名身份连';
+      ? '已保存登录 Cookie（留空继续用它，想换就点「重新读取」）'
+      : '还没登录：点上面「打开抖音登录」自动填，或手动粘贴 Cookie；留空就用匿名身份连';
   }
   const hostBox = document.getElementById('douyinHost');
   if (hostBox && !hostBox.value && dy?.host) hostBox.placeholder = `已保存：${dy.host}`;
