@@ -4,7 +4,7 @@
 //! 事件文本直接采用游戏 `historyTimeline` 里已本地化的 `text`（如「魏国向蜀国宣战」），
 //! 这里只做筛选、加语气前缀和播报节奏控制，不接大模型。
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -102,6 +102,10 @@ pub struct NarratorRuntime {
     /// 正在合成 / 播放
     pub speaking: bool,
     pub last_error: Option<String>,
+    /// 每种事件上一次用过的开场说法（避免同一件事连着用同一句）
+    prefix_last: HashMap<String, usize>,
+    /// 宏观播报的句式轮换游标
+    macro_seq: usize,
 }
 
 impl NarratorRuntime {
@@ -126,6 +130,8 @@ impl NarratorRuntime {
         self.seen_set.clear();
         self.pending.clear();
         self.seeded = false;
+        self.prefix_last.clear();
+        self.macro_seq = 0;
     }
 
     pub fn view(&self) -> Vec<NarrateItem> {
@@ -197,18 +203,67 @@ fn min_tier(level: &str) -> u8 {
 /// 同一类事件在这个窗口内只播一条（连续宣战刷屏时保一条，别念成流水账）
 const SAME_KIND_WINDOW_MS: i64 = 6000;
 
-fn prefix_for(kind: &str) -> &'static str {
+/// 每种事件的 3 种开场说法：同一件事反复发生时换着说，直播里才不会像复读机。
+/// 空串表示直接念事件原文（有的原文本身够有气势，不必再加前缀）。
+fn prefix_variants(kind: &str) -> &'static [&'static str] {
     match kind {
-        "war_declared" => "战火燃起，",
-        "nation_destroyed" => "灭国，",
-        "capital_fallen" | "capital_fall_civil_war" => "国都陷落，",
-        "rebellion_started" | "civil_war_started" | "vassal_rebellion_started" => "内乱又起，",
-        "nation_founded" | "nation_restored" => "新国崛起，",
-        "leader_died" => "君主陨落，",
-        "alliance_formed" => "同盟缔结，",
-        "peace_settled" => "战事平息，",
-        _ => "",
+        "war_declared" => &["战火燃起，", "刀兵相见了，", "又一场大战开场，"],
+        "war_ended" => &["战事收尾，", "烽火暂歇，", "一场大战落幕，"],
+        "peace_settled" => &["战事平息，", "双方握手言和，", "刀枪入库，"],
+        "capital_fallen" | "capital_fall_civil_war" => {
+            &["国都陷落，", "都城破了，", "王城易手，"]
+        }
+        "nation_destroyed" => &["又一国亡了，", "地图上少了一个名字，", "灭国之祸，"],
+        "nation_founded" | "nation_restored" => &["新国崛起，", "乱世又多一面旗，", "有国新立，"],
+        "rebellion_started" | "civil_war_started" | "vassal_rebellion_started" => {
+            &["内乱又起，", "里面先炸了，", "后院起火，"]
+        }
+        "leader_died" => &["君主陨落，", "王座空了，", "一代人走了，"],
+        "leader_appointed" => &["新君上位，", "权柄易手，", "换人了，"],
+        "alliance_formed" => &["同盟缔结，", "两家结盟了，", "握手成盟，"],
+        "alliance_dissolved" => &["同盟破裂，", "盟友翻脸，", "盟约撕了，"],
+        "vassal_established" => &["一方低头，", "附庸关系定了，", "有人认了大哥，"],
+        "state_reformed" => &["变法了，", "制度改了，", "国体更新，"],
+        "dynasty_changed" => &["改朝换代，", "换了个天下，", "旧朝落幕，"],
+        "election_held" => &["大选开锣，", "投票结束，", "选出来了，"],
+        "family_fate" => &["家族沉浮，", "门第有事，", "世家恩怨，"],
+        "trade_agreement_signed" => &["商路打通，", "两边签了贸易协定，", "生意做成了，"],
+        _ => &["", "消息传来，", "前线急报，"],
     }
+}
+
+/// 震撼级事件念完之后补的一句“反应”，让播报有落点而不是干巴巴报事实。
+fn tail_variants(tone: &str) -> &'static [&'static str] {
+    match tone {
+        "war" => &["这一战，避不开了。", "局势要变了。", "就看谁先撑不住。"],
+        "rise" => &["格局又换了一手。", "有人要起来了。", "这盘棋越下越乱。"],
+        "fall" => &["一个时代过去了。", "旧的名字被划掉了。", "剩下的只有史书一行。"],
+        _ => &["记下来。", "继续看。", "这局还有得打。"],
+    }
+}
+
+fn hash64(text: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in text.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// 抽一条开场说法：和上一次用的不同（同类型连着来时一定换句）。
+fn pick_variant(rt: &mut NarratorRuntime, kind: &str, seed: u64) -> usize {
+    let len = prefix_variants(kind).len();
+    if len <= 1 {
+        rt.prefix_last.insert(kind.to_string(), 0);
+        return 0;
+    }
+    let mut index = (seed as usize) % len;
+    if rt.prefix_last.get(kind) == Some(&index) {
+        index = (index + 1) % len;
+    }
+    rt.prefix_last.insert(kind.to_string(), index);
+    index
 }
 
 fn tone_for(kind: &str) -> &'static str {
@@ -243,7 +298,7 @@ fn ensure_sentence(text: &str) -> String {
     }
 }
 
-fn build_event_item(event: &Value) -> Option<NarrateItem> {
+fn build_event_item(rt: &mut NarratorRuntime, event: &Value) -> Option<NarrateItem> {
     let id = event.get("id").and_then(|v| v.as_str())?.to_string();
     let text = ensure_sentence(event.get("text").and_then(|v| v.as_str()).unwrap_or(""));
     if text.is_empty() {
@@ -251,14 +306,30 @@ fn build_event_item(event: &Value) -> Option<NarrateItem> {
     }
     let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let important = event.get("important").and_then(|v| v.as_bool()).unwrap_or(false);
+    let tier = tier_of(&kind, important);
+    let tone = tone_for(&kind);
+
+    // 同一件事每次换一种说法：开场句随机抽，且不与上次重复
+    let seed = hash64(&id) ^ (now_ms() as u64);
+    let index = pick_variant(rt, &kind, seed);
+    let prefix = prefix_variants(&kind).get(index).copied().unwrap_or("");
+    let mut spoken = format!("{prefix}{text}");
+    // 震撼级事件隔一次补一句反应，节奏有落点又不至于每条都拖长
+    if tier >= 2 && seed % 2 == 0 {
+        let tails = tail_variants(tone);
+        if !tails.is_empty() {
+            spoken.push_str(tails[(seed >> 7) as usize % tails.len()]);
+        }
+    }
+
     Some(NarrateItem {
         id,
         kind: "event".to_string(),
-        text: format!("{}{}", prefix_for(&kind), text),
-        tone: tone_for(&kind).to_string(),
-        source: kind.clone(),
+        text: spoken,
+        tone: tone.to_string(),
+        source: kind,
         time: now_ms(),
-        tier: tier_of(&kind, important),
+        tier,
     })
 }
 
@@ -279,7 +350,7 @@ fn enqueue(pending: &mut VecDeque<NarrateItem>, item: NarrateItem) {
     }
 }
 
-fn build_macro_text(snapshot: &Value) -> Option<String> {
+fn build_macro_text(snapshot: &Value, seq: usize) -> Option<String> {
     let year = snapshot.get("year").and_then(|v| v.as_i64()).unwrap_or(0);
     let month = snapshot.get("month").and_then(|v| v.as_i64()).unwrap_or(0);
     let day = snapshot.get("day").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -289,15 +360,38 @@ fn build_macro_text(snapshot: &Value) -> Option<String> {
         return None;
     }
 
+    // 宏观播报每隔一会儿就来一次，句式必须轮着说，否则一次直播要听同一段几十遍
+    let pick = |list: &[&str]| list[seq % list.len()].to_string();
+
     let mut parts: Vec<String> = Vec::new();
     if year != 0 {
-        parts.push(format!("现在是{year}年{month}月{day}日。"));
+        parts.push(format!(
+            "{}",
+            pick(&[
+                "现在是{year}年{month}月{day}日。",
+                "时间来到{year}年{month}月{day}日。",
+                "{year}年{month}月{day}，天下大势如下。",
+            ])
+            .replace("{year}", &year.to_string())
+            .replace("{month}", &month.to_string())
+            .replace("{day}", &day.to_string())
+        ));
     }
-    parts.push(format!("天下共有{nations}个势力"));
+    parts.push(
+        pick(&["天下共有{nations}个势力", "{nations}面旗还立在图上", "如今还剩{nations}家"])
+            .replace("{nations}", &nations.to_string()),
+    );
     if wars > 0 {
-        parts.push(format!("，{wars}场战争正在进行。"));
+        parts.push(
+            pick(&[
+                "，{wars}场战争正在进行。",
+                "，{wars}处烽火还没熄。",
+                "，战线拉到了{wars}条。",
+            ])
+            .replace("{wars}", &wars.to_string()),
+        );
     } else {
-        parts.push("，暂无战事，局势平稳。".to_string());
+        parts.push(pick(&["，暂无战事，局势平稳。", "，难得的太平日子。", "，四境无警。"]));
     }
 
     let top: Vec<(String, i64)> = snapshot
@@ -315,14 +409,25 @@ fn build_macro_text(snapshot: &Value) -> Option<String> {
         .unwrap_or_default();
 
     if let Some((name, count)) = top.first() {
-        parts.push(format!("版图最大的是{name}，共{count}省。"));
+        parts.push(
+            pick(&[
+                "版图最大的是{name}，共{count}省。",
+                "{name}坐拥{count}省，稳居头名。",
+                "头号强国还是{name}，{count}省在手。",
+            ])
+            .replace("{name}", name)
+            .replace("{count}", &count.to_string()),
+        );
         let rest: Vec<String> = top
             .iter()
             .skip(1)
             .map(|(name, count)| format!("{name}{count}省"))
             .collect();
         if !rest.is_empty() {
-            parts.push(format!("紧随其后的是{}。", rest.join("、")));
+            parts.push(
+                pick(&["紧随其后的是{}。", "后面跟着{}。", "第二梯队是{}。"])
+                    .replace("{}", &rest.join("、")),
+            );
         }
     }
 
@@ -405,7 +510,7 @@ async fn tick(state: &Arc<AppState>) {
                 if !should_narrate(event, &cfg.narrate_level) {
                     continue;
                 }
-                let Some(item) = build_event_item(event) else { continue };
+                let Some(item) = build_event_item(&mut rt, event) else { continue };
                 // 同类型刷屏只保一条：连续宣战、连续同盟不至于念成流水账
                 if item.tier < 2 {
                     let same_in_queue = rt.pending.iter().any(|q| q.source == item.source);
@@ -466,9 +571,15 @@ async fn tick(state: &Arc<AppState>) {
     }
 
     let expr = JS_MACRO.replace("__TOP__", &MACRO_TOP.to_string());
+    let macro_seq = {
+        let mut rt = state.narrator.lock().unwrap();
+        let seq = rt.macro_seq;
+        rt.macro_seq = rt.macro_seq.wrapping_add(1);
+        seq
+    };
     match state.game.run(expr).await {
         Ok(snapshot) => {
-            if let Some(text) = build_macro_text(&snapshot) {
+            if let Some(text) = build_macro_text(&snapshot, macro_seq) {
                 let item = NarrateItem {
                     id: format!("macro-{}", now_ms()),
                     kind: "macro".to_string(),
@@ -534,7 +645,13 @@ pub async fn preview(state: &Arc<AppState>, text: String) -> Result<NarrateItem,
         } else {
             let expr = JS_MACRO.replace("__TOP__", &MACRO_TOP.to_string());
             let snapshot = state.game.run(expr).await?;
-            build_macro_text(&snapshot).ok_or_else(|| "暂无局势数据".to_string())?
+            let seq = {
+                let mut rt = state.narrator.lock().unwrap();
+                let seq = rt.macro_seq;
+                rt.macro_seq = rt.macro_seq.wrapping_add(1);
+                seq
+            };
+            build_macro_text(&snapshot, seq).ok_or_else(|| "暂无局势数据".to_string())?
         }
     } else {
         ensure_sentence(&text)
@@ -666,3 +783,98 @@ mod tests {
     }
 }
 
+
+// ═══════════════════════════════════════════════════════════════
+// 文案变体自测
+// ═══════════════════════════════════════════════════════════════
+
+#[cfg(test)]
+mod variant_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn event(id: &str, kind: &str) -> Value {
+        json!({ "id": id, "type": kind, "text": "魏国向蜀国宣战。", "important": true })
+    }
+
+    #[test]
+    fn 同种事件的开场句不会连着重复() {
+        let mut rt = NarratorRuntime::default();
+        let variants = prefix_variants("war_declared");
+        let mut last: Option<&'static str> = None;
+        for index in 0..40 {
+            let item = build_event_item(&mut rt, &event(&format!("e{index}"), "war_declared")).unwrap();
+            let used = variants
+                .iter()
+                .copied()
+                .find(|prefix| !prefix.is_empty() && item.text.starts_with(prefix))
+                .expect("必须命中某个开场说法");
+            if let Some(prev) = last {
+                assert_ne!(prev, used, "第 {index} 条和上一条用了同一句开场");
+            }
+            last = Some(used);
+        }
+    }
+
+    #[test]
+    fn 三种说法都会被用到() {
+        let mut rt = NarratorRuntime::default();
+        let variants = prefix_variants("war_declared");
+        let mut seen = std::collections::HashSet::new();
+        for index in 0..40 {
+            let item = build_event_item(&mut rt, &event(&format!("x{index}"), "war_declared")).unwrap();
+            for prefix in variants {
+                if !prefix.is_empty() && item.text.starts_with(prefix) {
+                    seen.insert(*prefix);
+                }
+            }
+        }
+        assert_eq!(seen.len(), variants.len(), "3 种说法都该轮到");
+    }
+
+    #[test]
+    fn 震撼级事件偶尔带反应句但普通事件不带() {
+        let mut rt = NarratorRuntime::default();
+        let mut with_tail = 0;
+        for index in 0..40 {
+            let item = build_event_item(&mut rt, &event(&format!("t{index}"), "war_declared")).unwrap();
+            assert_eq!(item.tier, 2);
+            if item.text.ends_with("。") && item.text.len() > "战火燃起，魏国向蜀国宣战。".len() {
+                with_tail += 1;
+            }
+        }
+        assert!(with_tail > 0, "震撼级该有反应句");
+        assert!(with_tail < 40, "反应句不该每条都加");
+
+        let mut calm = NarratorRuntime::default();
+        let tails = tail_variants("calm");
+        for index in 0..10 {
+            let plain = json!({
+                "id": format!("c{index}"), "type": "trade_agreement_signed",
+                "text": "魏国向蜀国宣战。", "important": false
+            });
+            let item = build_event_item(&mut calm, &plain).unwrap();
+            assert_eq!(item.tier, 0);
+            assert!(
+                !tails.iter().any(|tail| item.text.contains(tail)),
+                "普通事件不该带反应句"
+            );
+            assert!(item.text.ends_with("宣战。"));
+        }
+    }
+
+    #[test]
+    fn 宏观播报句式会轮换() {
+        let snapshot = json!({
+            "year": 218, "month": 3, "day": 12,
+            "nations": 7, "wars": 2,
+            "top": [ {"name": "魏国", "provinces": 24}, {"name": "蜀国", "provinces": 18} ],
+        });
+        let texts: Vec<String> = (0..3).map(|seq| build_macro_text(&snapshot, seq).unwrap()).collect();
+        assert_ne!(texts[0], texts[1]);
+        assert_ne!(texts[1], texts[2]);
+        assert!(texts[0].contains("218年3月12日"));
+        assert!(texts[0].contains("7"));
+        assert!(texts[0].contains("魏国"));
+    }
+}
