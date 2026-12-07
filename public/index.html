@@ -1811,7 +1811,29 @@ function renderNations(list) {
 
 function renderChangeSummary(list) {
   const nameEl = document.getElementById('chgName');
-  if (!nameEl || !list || !list.length) return;
+  if (!nameEl) return;
+  if (!list || !list.length) {
+    // 游戏断开 / 世界还没加载：把上一局的数字清掉，
+    // 否则会出现「势力榜暂无势力、本次变动却 +13/-36」的自相矛盾。
+    chgBase = null;
+    chgLastNations = [];
+    nameEl.textContent = '等待世界数据';
+    const crest = document.getElementById('chgCrest');
+    if (crest) { crest.textContent = '—'; crest.style.background = 'rgba(255,255,255,.08)'; }
+    const delta = document.getElementById('chgDelta');
+    if (delta) { delta.textContent = '+0'; delta.classList.remove('down'); }
+    const sub = document.getElementById('chgSub');
+    if (sub) sub.textContent = '游戏连上以后才有账可算';
+    const lbl = document.getElementById('chgNationsLabel');
+    if (lbl) lbl.textContent = '涉及势力';
+    for (const id of ['chgGain', 'chgLoss', 'chgNet', 'chgNations']) {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = '0'; el.classList.remove('up', 'down'); }
+    }
+    const rowsEl = document.getElementById('changeRows');
+    if (rowsEl) rowsEl.innerHTML = '<tr><td colspan="4" class="empty">暂无</td></tr>';
+    return;
+  }
   chgLastNations = list;
 
   const key = liveStartedAt || 0;
