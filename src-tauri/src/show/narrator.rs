@@ -28,16 +28,16 @@ const MACRO_TOP: usize = 3;
 /// 冷场时用的串场词：不讲具体事实，只维持「台上有人在讲」的存在感。
 /// 宁可说一句有画面感的空话，也别让直播间静三十秒。
 const IDLE_LINES: &[&str] = &[
-    "战场安静下来了，双方都在等对手先犯错。",
-    "地图一时没动，人心可没停。",
-    "粮草在运，兵马在集，这是暴风雨前的平静。",
-    "这会儿没人敢先动手，先出手的往往先露破绽。",
-    "没有战报，也是一种战报。",
-    "各家都在攒兵，谁先沉不住气谁吃亏。",
-    "安静得有点反常，按经验，接下来该有大事。",
-    "镜头扫过去，边境上已经能看到旌旗了。",
-    "局势僵住了，僵局往往比乱战更熬人。",
-    "别急着走，这一局还早，变数都在后头。",
+    "地图静得像一张旧画，可谁都知道，画里的刀还没收。",
+    "这会儿没人吭声，安静得能听见粮车压过土路。",
+    "天下太平，这四个字，向来是最贵的。",
+    "各位别急着走，好戏总在灯将尽的时候。",
+    "疆界画得笔直，人心可从来没直过。",
+    "有人在磨刀，有人在数粮，还有人只是在等。",
+    "风过边境，旗子响了一声，又安静了。",
+    "这一局打到这儿，比的不是兵，是谁更沉得住气。",
+    "史官搁了笔，说：再等等，马上有得写。",
+    "茶续上，火别灭，故事还在后头。",
 ];
 
 /// 拉取最近历史事件（文本已由游戏本地化）
@@ -235,43 +235,45 @@ const SAME_KIND_WINDOW_MS: i64 = 6000;
 /// 每种事件的 3 种开场说法：同一件事反复发生时换着说，直播里才不会像复读机。
 /// 空串表示直接念事件原文（有的原文本身够有气势，不必再加前缀）。
 fn prefix_variants(kind: &str) -> &'static [&'static str] {
-    // 每条开场都得是能独立站住的短句：带主语，自己收句号。
-    // 半句「里面先炸了，」接事件名，听着像从别处切过来的。
+    // 每条开场都得是能独立站住的短句：自己收句号，不挂半句。
+    // 语气偏文人看戏：有点感慨，有点打趣，别像念公告。
     match kind {
-        "war_declared" => &["战火燃起。", "刀兵相见。", "又一场大战开场。"],
-        "war_ended" => &["战事收尾。", "烽火暂歇。", "一场大战落幕。"],
-        "peace_settled" => &["战事平息。", "双方握手言和。", "刀枪入库。"],
+        "war_declared" => &["烽火又起，天下不安。", "刀兵相见，礼数就免了。", "又一封战书，拍在案上。"],
+        "war_ended" => &["鼓声停了，人也累了。", "烟尘落定，各回各家。", "仗打完了，账慢慢算。"],
+        "peace_settled" => &["笔墨替了刀剑。", "两家在案前坐下，茶还热着。", "干戈化玉帛，难得。"],
         "capital_fallen" | "capital_fall_civil_war" => {
-            &["国都陷落。", "都城破了。", "王城易手。"]
+            &["城门开了，王旗倒了。", "王城易手，宫墙换了主人。", "都城破了，史官连夜改笔。"]
         }
-        "nation_destroyed" => &["又一国亡了。", "地图上少了一个名字。", "灭国之祸来了。"],
-        "nation_founded" | "nation_restored" => &["新国崛起。", "乱世又多一面旗。", "有国新立。"],
+        "nation_destroyed" => &["又一国，名字从地图上抹了。", "宗庙塌了，香火断了。", "山河改名，旧主无声。"],
+        "nation_founded" | "nation_restored" => {
+            &["新旗立起来，颜色还没晒旧。", "乱世里，又多一个名字。", "亡国的旧号，居然又亮了。"]
+        }
         "rebellion_started" | "civil_war_started" | "vassal_rebellion_started" => {
-            &["内乱又起。", "后院起火了。", "这个国家自己先炸了。"]
+            &["后院起火，火光映着宫墙。", "自家刀口向内，最伤。", "内乱一起，谁也说不清谁反了。"]
         }
-        "leader_died" => &["君主陨落。", "王座空了。", "一代人走了。"],
-        "leader_appointed" => &["新君上位。", "权柄易手。", "换人了。"],
-        "alliance_formed" => &["同盟缔结。", "两家结盟了。", "握手成盟。"],
-        "alliance_dissolved" => &["同盟破裂。", "盟友翻脸。", "盟约撕了。"],
-        "vassal_established" => &["一方低头。", "附庸关系定了。", "有人认了大哥。"],
-        "state_reformed" => &["变法了。", "制度改了。", "国体更新。"],
-        "dynasty_changed" => &["改朝换代。", "换了个天下。", "旧朝落幕。"],
-        "election_held" => &["大选开锣。", "投票结束。", "选出来了。"],
-        "family_fate" => &["家族沉浮。", "门第有事。", "世家恩怨。"],
-        "trade_agreement_signed" => &["商路打通。", "两边签了贸易协定。", "生意做成了。"],
-        _ => &["", "消息传来。", "前线急报。"],
-    }
-}
-/// 震撼级事件念完之后补的一句“反应”，让播报有落点而不是干巴巴报事实。
-fn tail_variants(tone: &str) -> &'static [&'static str] {
-    match tone {
-        "war" => &["这一战，避不开了。", "局势要变了。", "就看谁先撑不住。"],
-        "rise" => &["格局又换了一手。", "有人要起来了。", "这盘棋越下越乱。"],
-        "fall" => &["一个时代过去了。", "旧的名字被划掉了。", "剩下的只有史书一行。"],
-        _ => &["记下来。", "继续看。", "这局还有得打。"],
+        "leader_died" => &["王座空了，烛火还在摇。", "一代人退场，帘子落下。", "谥号未定，人已入土。"],
+        "leader_appointed" => &["新君登阶，脚步还轻。", "权柄换了手，旧臣都在观望。", "换了个人，坐那把椅子。"],
+        "alliance_formed" => &["两家的手，终于握在一处。", "盟书一签，酒也喝了。", "从此同进同退，说得好听。"],
+        "alliance_dissolved" => &["盟书撕了，酒也凉了。", "昨日的兄弟，今日的对手。", "背过身去，各自磨刀。"],
+        "vassal_established" => &["一方低了头，自称臣。", "大哥收了小弟，规矩立起来。", "旗子还在，主人换了。"],
+        "state_reformed" => &["旧法撤了，新法贴满城门。", "变法如换血，疼是免不了的。", "条文改了，人心还悬着。"],
+        "dynasty_changed" => &["旧朝落幕，新朝开张。", "换了国号，也换了忌讳。", "殿上的匾额，重新写了。"],
+        "election_held" => &["票投完了，尘埃落地。", "吵了一整年，总算选出来了。", "数票的手在抖，看票的心更抖。"],
+        "family_fate" => &["一家子的兴衰，写进一页纸。", "门楣或高或低，都是命。", "世家恩怨，又添一笔。"],
+        "trade_agreement_signed" => &["商队出关，驼铃响起来了。", "两边落了笔，货就能走了。", "生意谈成，比打仗划算。"],
+        _ => &["", "消息传来，茶还没凉。", "前线急报，字迹潦草。"],
     }
 }
 
+/// 震撼级事件念完之后补的一句“反应”，让播报有落点而不是干巴巴报事实。
+fn tail_variants(tone: &str) -> &'static [&'static str] {
+    match tone {
+        "war" => &["这一战，避不开了。", "接下来，就看谁的粮先断。", "地图要变色了。"],
+        "rise" => &["这盘棋，又多一颗子。", "有人要抬头了。", "风向，变了。"],
+        "fall" => &["一个时代，就这么翻过去了。", "旧名字被划掉，新名字还没写稳。", "史书上，只留一行。"],
+        _ => &["记下来。", "且看下文。", "茶还热着，故事没完。"],
+    }
+}
 fn hash64(text: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in text.as_bytes() {
@@ -535,8 +537,8 @@ fn build_macro_text(snapshot: &Value, seq: usize) -> Option<String> {
             "{}",
             pick(&[
                 "现在是{year}年{month}月{day}日。",
-                "时间来到{year}年{month}月{day}日。",
-                "{year}年{month}月{day}，天下大势如下。",
+                "日历翻到{year}年{month}月{day}日。",
+                "{year}年{month}月{day}，这盘棋又走了一步。",
             ])
             .replace("{year}", &year.to_string())
             .replace("{month}", &month.to_string())
@@ -544,20 +546,20 @@ fn build_macro_text(snapshot: &Value, seq: usize) -> Option<String> {
         ));
     }
     parts.push(
-        pick(&["天下共有{nations}个势力", "{nations}面旗还立在图上", "如今还剩{nations}家"])
+        pick(&["天下共有{nations}个势力", "{nations}面旗，还在风里", "数一数，图上还有{nations}家"])
             .replace("{nations}", &nations.to_string()),
     );
     if wars > 0 {
         parts.push(
             pick(&[
-                "，{wars}场战争正在进行。",
-                "，{wars}处烽火还没熄。",
-                "，战线拉到了{wars}条。",
+                "，{wars}处烽火正旺。",
+                "，{wars}条战线还热着。",
+                "，同时有{wars}场仗在打。",
             ])
             .replace("{wars}", &wars.to_string()),
         );
     } else {
-        parts.push(pick(&["，暂无战事，局势平稳。", "，难得的太平日子。", "，四境无警。"]));
+        parts.push(pick(&["，暂无战事，难得清静。", "，刀都收着，天下太平。", "，四境无警，风平浪静。"]));
     }
 
     let top: Vec<(String, i64)> = snapshot
@@ -577,9 +579,9 @@ fn build_macro_text(snapshot: &Value, seq: usize) -> Option<String> {
     if let Some((name, count)) = top.first() {
         parts.push(
             pick(&[
-                "版图最大的是{name}，共{count}省。",
-                "{name}坐拥{count}省，稳居头名。",
-                "头号强国还是{name}，{count}省在手。",
+                "版图最大的是{name}，{count}省在手。",
+                "{name}坐拥{count}省，稳坐头把交椅。",
+                "头名还是{name}，{count}省，一时无人撼动。",
             ])
             .replace("{name}", name)
             .replace("{count}", &count.to_string()),
@@ -591,7 +593,7 @@ fn build_macro_text(snapshot: &Value, seq: usize) -> Option<String> {
             .collect();
         if !rest.is_empty() {
             parts.push(
-                pick(&["紧随其后的是{}。", "后面跟着{}。", "第二梯队是{}。"])
+                pick(&["紧随其后的是{}。", "后面排着{}。", "第二梯队：{}。"])
                     .replace("{}", &rest.join("、")),
             );
         }
@@ -604,12 +606,12 @@ fn build_macro_text(snapshot: &Value, seq: usize) -> Option<String> {
 // 轮询主循环
 // ═══════════════════════════════════════════════════════════════
 
-/// 后台常驻任务：每 2 秒推进一次解说节奏。
+/// 后台常驻任务：每 1 秒推进一次解说节奏（拖到 2 秒，战报就跟不上画面了）。
 pub async fn run_loop(state: Arc<AppState>) {
     tokio::time::sleep(Duration::from_secs(4)).await;
     loop {
         tick(&state).await;
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
     }
 }
 
@@ -693,7 +695,8 @@ async fn tick(state: &Arc<AppState>) {
         }
     }
 
-    // 快讯优先：间隔按重要度打折，震撼级事件不等满 gap（宣战要立刻开口）
+    // 快讯要跟着画面走：间隔只当作「别抢话」的下限，不再当固定节拍。
+    // 震撼级几乎立刻开口，其余也压在 1~2 秒内，念不完自然由 speaking 挡住下一条。
     let gap = (cfg.event_gap.max(1) as i64) * 1000;
     let next_event = {
         let mut rt = state.narrator.lock().unwrap();
@@ -701,10 +704,10 @@ async fn tick(state: &Arc<AppState>) {
             .pending
             .front()
             .map(|q| {
-                let wait = if q.tier >= 2 {
-                    (gap / 3).max(1200)
-                } else {
-                    gap
+                let wait = match q.tier {
+                    2 => 400,
+                    1 => gap.clamp(600, 1500),
+                    _ => gap.clamp(800, 2500),
                 };
                 now_ms() - rt.last_spoken_at >= wait
             })
@@ -1166,12 +1169,13 @@ mod variant_tests {
 
     #[test]
     fn 震撼级事件偶尔带反应句但普通事件不带() {
+        let war_tails = tail_variants("war");
         let mut rt = NarratorRuntime::default();
         let mut with_tail = 0;
         for index in 0..40 {
             let item = build_event_item(&mut rt, &event(&format!("t{index}"), "war_declared")).unwrap();
             assert_eq!(item.tier, 2);
-            if item.text.ends_with("。") && item.text.len() > "战火燃起，魏国向蜀国宣战。".len() {
+            if war_tails.iter().any(|tail| item.text.ends_with(tail)) {
                 with_tail += 1;
             }
         }

@@ -197,13 +197,8 @@ async function load() {
     if (sig === signature) return;
     signature = sig;
     if (!entries.length) {
-      const all = Object.keys(actions);
-      if (!all.length) {
-        box.innerHTML = '<div class="muted">礼物效果以主播设置为准</div>';
-        return;
-      }
-      box.innerHTML = '<div class="muted" style="margin-bottom:4px">尚未配置礼物规则，以下为可触发效果：</div>'
-        + all.map((key) => `<div class="item"><div><b>${esc(labelOf(key))}</b></div></div>`).join('');
+      // 没配的就不列：以前这里会把所有可触发效果摊出来，等于剧透了没配的礼物
+      box.innerHTML = '<div class="muted">还没有配置礼物。主播在「设置礼物」里配好之后，这里才会出现。</div>';
       return;
     }
     box.innerHTML = entries.map(([key, action]) =>
