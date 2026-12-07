@@ -707,7 +707,8 @@ async fn tick(state: &Arc<AppState>) {
                 let wait = match q.tier {
                     2 => 400,
                     1 => gap.clamp(600, 1500),
-                    _ => gap.clamp(800, 2500),
+                    // 小事按主播设的间隔攒着念，别为一条贸易协定打断战报
+                    _ => gap,
                 };
                 now_ms() - rt.last_spoken_at >= wait
             })
