@@ -221,13 +221,7 @@ fn tier_of(kind: &str, important: bool) -> u8 {
 }
 
 /// 播报密度对应的最低档位
-fn min_tier(level: &str) -> u8 {
-    match level {
-        "all" => 0,
-        "major" => 2,
-        _ => 1,
-    }
-}
+
 
 /// 同一类事件在这个窗口内只播一条（连续宣战刷屏时保一条，别念成流水账）
 const SAME_KIND_WINDOW_MS: i64 = 6000;
@@ -318,18 +312,18 @@ pub fn default_types() -> Vec<String> {
 /// 观众互动（进场、礼物）在类型表里的伪键
 pub const VIEWER_KEY: &str = "viewer";
 
-fn should_narrate(event: &Value, level: &str, types: &[String]) -> bool {
+fn should_narrate(event: &Value, types: &[String]) -> bool {
     let important = event.get("important").and_then(|v| v.as_bool()).unwrap_or(false);
     let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
     if !important && !EVENT_WHITELIST.contains(&kind) {
         return false;
     }
-    // 主播勾了哪些事件就只播哪些；一个都不勾＝不播事件（宏观局势照旧）。
+    // 播不播只看勾选：勾了就播，没勾就不播（宏观局势照旧）。
     // 游戏临时标记的项目（类型不在白名单里）没法单独勾选，当作「大局必播」放行。
     if EVENT_WHITELIST.contains(&kind) && !types.iter().any(|t| t == kind) {
         return false;
     }
-    tier_of(kind, important) >= min_tier(level)
+    true
 }
 
 fn ensure_sentence(text: &str) -> String {
@@ -677,7 +671,7 @@ async fn tick(state: &Arc<AppState>) {
                     continue;
                 }
                 rt.remember(id);
-                if !should_narrate(event, &cfg.narrate_level, &cfg.narrate_types) {
+                if !should_narrate(event, &cfg.narrate_types) {
                     continue;
                 }
                 let Some(item) = build_event_item(&mut rt, event) else { continue };
@@ -1010,12 +1004,12 @@ mod tests {
     #[test]
     fn type_filter_picks_only_checked() {
         let only_war = vec!["war_declared".to_string()];
-        assert!(should_narrate(&ev("war_declared", false), "all", &only_war));
+        assert!(should_narrate(&ev("war_declared", false), &only_war));
         assert!(
-            !should_narrate(&ev("alliance_formed", false), "all", &only_war),
+            !should_narrate(&ev("alliance_formed", false), &only_war),
             "没勾外交就不该播"
         );
-        assert!(!should_narrate(&ev("war_declared", false), "all", &[]), "一个都不勾＝不播");
+        assert!(!should_narrate(&ev("war_declared", false), &[]), "一个都不勾＝不播");
     }
 
     #[test]
@@ -1056,23 +1050,10 @@ mod tests {
     }
 
     #[test]
-    fn level_filters_by_tier() {
-        // all：三种都播
-        assert!(should_narrate(&ev("trade_agreement_signed", false), "all", &default_types()));
-        assert!(should_narrate(&ev("alliance_formed", false), "all", &default_types()));
-        assert!(should_narrate(&ev("war_declared", false), "all", &default_types()));
-        // important（默认）：贸易协定不播
-        assert!(!should_narrate(&ev("trade_agreement_signed", false), "important", &default_types()));
-        assert!(should_narrate(&ev("alliance_formed", false), "important", &default_types()));
-        // major：只播震撼级
-        assert!(!should_narrate(&ev("alliance_formed", false), "major", &default_types()));
-        assert!(should_narrate(&ev("war_declared", false), "major", &default_types()));
-    }
-
-    #[test]
     fn whitelist_still_applies() {
-        assert!(!should_narrate(&ev("something_unknown", false), "all", &default_types()));
-        // 类型不在白名单但被游戏标成重大：没法单独勾选，当作「大局必播」\n        assert!(should_narrate(&ev("something_unknown", true), "all", &default_types()));
+        assert!(!should_narrate(&ev("something_unknown", false), &default_types()));
+        // 类型不在白名单但被游戏标成重大：没法单独勾选，当作「大局必播」放行
+        assert!(should_narrate(&ev("something_unknown", true), &default_types()));
     }
 
     #[test]
@@ -1252,12 +1233,14 @@ mod variant_tests {
             json!({ "id": format!("g-{kind}-{important}"), "type": kind, "text": kind, "important": important })
         };
         let war_only = vec!["war_declared".to_string(), "nation_destroyed".to_string()];
-        assert!(should_narrate(&mk("war_declared", false), "important", &war_only));
-        assert!(!should_narrate(&mk("alliance_formed", false), "important", &war_only), "没勾同盟");
-        assert!(!should_narrate(&mk("leader_died", false), "important", &war_only), "没勾君主去世");
+        assert!(should_narrate(&mk("war_declared", false), &war_only));
+        assert!(!should_narrate(&mk("alliance_formed", false), &war_only), "没勾同盟");
+        assert!(!should_narrate(&mk("leader_died", false), &war_only), "没勾君主去世");
         // 游戏临时标记的重大事件类型不在白名单里，没法单独勾选，按「大局必播」处理
-        assert!(should_narrate(&mk("something_unknown", true), "important", &[]));
+        assert!(should_narrate(&mk("something_unknown", true), &[]));
         // 白名单里的事件一个都不勾 = 一条都不播
-        assert!(!should_narrate(&mk("war_declared", false), "important", &[]));
+        assert!(!should_narrate(&mk("war_declared", false), &[]));
+        // 密度档不再参与过滤：这类小事勾了就播
+        assert!(should_narrate(&mk("trade_agreement_signed", false), &default_types()));
     }
 }

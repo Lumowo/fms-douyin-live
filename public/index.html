@@ -1399,13 +1399,7 @@
               </div>
             </div>
 
-            <label class="mt">播报密度</label>
-            <select id="narratorLevel">
-              <option value="important">重要 · 宣战、灭国、同盟、内乱（推荐）</option>
-              <option value="major">只看大局 · 只念宣战、灭国、国都陷落</option>
-              <option value="all">全部 · 连贸易协定都念，信息量大但啰嗦</option>
-            </select>
-            <div class="hint mt">震撼级事件（宣战、灭国）会插到队头，不等满间隔就开口；同类事件连刷只念一条。</div>
+            <div class="hint mt">勾了就播，没勾就不播——不再有“密度”二次过滤。震撼级事件（宣战、灭国）会插到队头，同类连刷只念一条。</div>
 
             <div class="sub-title mt">播报哪些内容</div>
             <div class="type-list" id="typeList"></div>
@@ -2229,7 +2223,6 @@ function applyNarratorConfig(cfg) {
   document.getElementById('narratorMacro').value = String(cfg.macroInterval ?? 180);
   document.getElementById('narratorIdle').value = String(cfg.idleInterval ?? 30);
   document.getElementById('narratorSpeed').value = String(cfg.speed ?? 1);
-  document.getElementById('narratorLevel').value = cfg.narrateLevel || 'important';
   {
     const picked = Array.isArray(cfg.narrateTypes) && cfg.narrateTypes.length
       ? cfg.narrateTypes
@@ -2275,7 +2268,6 @@ async function saveNarrator() {
     macroInterval: Number(document.getElementById('narratorMacro').value),
     idleInterval: Number(document.getElementById('narratorIdle').value),
     eventGap: Number(document.getElementById('narratorGap').value),
-    narrateLevel: document.getElementById('narratorLevel').value,
     narrateTypes: NARRATE_TYPES.flatMap((g) => g.items
       .filter((it) => document.getElementById(`type_${it.key}`)?.checked)
       .map((it) => it.key)),
@@ -2295,6 +2287,17 @@ async function saveNarrator() {
     return;
   }
   applyNarratorConfig(data.config);
+  // 点保存得有回音：按钮变「已保存」两秒，顺手报一下勾了几项
+  const btn = document.getElementById('saveNarrator');
+  const picked = NARRATE_TYPES.flatMap((g) => g.items
+    .filter((it) => document.getElementById(`type_${it.key}`)?.checked)).length;
+  btn.textContent = `已保存 · ${picked} 项`;
+  btn.classList.add('saved');
+  clearTimeout(saveNarrator.timer);
+  saveNarrator.timer = setTimeout(() => {
+    btn.textContent = '保存';
+    btn.classList.remove('saved');
+  }, 2000);
   loadState();
 }
 
