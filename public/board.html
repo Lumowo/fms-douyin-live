@@ -30,12 +30,14 @@
     border-radius: 6px;
     /* 纸面：米黄底 + 纤维纹 + 边缘压暗 */
     background:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='4' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='220' height='220' filter='url(%23f)' opacity='0.055'/></svg>") 0 0 / 220px 220px repeat,
       radial-gradient(120% 90% at 50% 0%, rgba(255, 252, 240, .92), rgba(239, 227, 200, .96) 62%, rgba(226, 211, 178, .97)),
       repeating-linear-gradient(0deg, rgba(120, 96, 60, .028) 0 1px, transparent 1px 3px),
       repeating-linear-gradient(90deg, rgba(120, 96, 60, .022) 0 1px, transparent 1px 4px);
     border: 1px solid rgba(60, 48, 32, .46);
     box-shadow:
       0 10px 28px rgba(20, 14, 6, .38),
+      0 0 0 1px rgba(168, 53, 42, .16),
       inset 0 0 0 1px rgba(255, 250, 236, .6),
       inset 0 0 34px rgba(150, 118, 70, .16);
     -webkit-app-region: drag;
