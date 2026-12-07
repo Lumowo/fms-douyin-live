@@ -72,7 +72,8 @@ pub struct Config {
     pub like_reward: LikeRewardConfig,
     pub auto_start_game: bool,
     pub narrator: NarratorConfig,
-    /// 观众动作生效后，是否把镜头切到该国（节目效果；镜头接口不可用时静默跳过）
+    /// 观众动作生效后是否把镜头切到该国。
+    /// 默认关：每来一个动作就推一次镜头、停 25 秒再回全景，事件一密画面就一直在晃。
     pub focus_on_action: bool,
 }
 
@@ -92,7 +93,7 @@ impl Default for Config {
             like_reward: LikeRewardConfig::default(),
             auto_start_game: false,
             narrator: NarratorConfig::default(),
-            focus_on_action: true,
+            focus_on_action: false,
         }
     }
 }
@@ -185,7 +186,7 @@ pub struct NarratorConfig {
     pub macro_interval: u64,
     /// 两条快讯之间的最小间隔（秒）
     pub event_gap: u64,
-    /// 震撼级事件是否把镜头切到当事势力（看完自动回全景）
+    /// 震撼级事件是否把镜头切到当事势力（看完自动回全景）。默认关。
     pub focus_on_event: bool,
     /// 冷场补白：这么久没有新事件就抛一句串场词，0 关闭
     pub idle_interval: u64,
@@ -221,7 +222,7 @@ impl Default for NarratorConfig {
             volume: 0.8,
             macro_interval: 180,
             event_gap: 8,
-            focus_on_event: true,
+            focus_on_event: false,
             idle_interval: 30,
             narrate_types: crate::show::narrator::default_types(),
             tts_backend: "edge".to_string(),

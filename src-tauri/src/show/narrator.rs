@@ -853,20 +853,22 @@ async fn tick(state: &Arc<AppState>) {
 
 /// 从解说词里认出「这条新闻说的是哪个势力」，用来切镜头。
 ///
-/// 事件文本是游戏本地化的自然语言（「魏国向蜀国宣战」），没有 id，只能拿势力名去比；
-/// 取文中**最后出现**的那个名字——宣战、灭国这类句子里，被动作的一方才是看点。
-async fn resolve_focus(state: &Arc<AppState>, text: &str) -> Option<(String, u64)> {
+/// 事件文本是游戏本地化的自然语言（「魏国向蜀国宣战」），没有 id，只能拿势力名去比。
+/// 默认取文中**最后出现**的名字（被动作的一方才是看点）；
+/// 但「灭亡」类要取**开头**那个——最后出现的往往正是刚死掉的势力，镜头推过去只有一片空白。
+async fn resolve_focus(state: &Arc<AppState>, text: &str, source: &str) -> Option<(String, u64)> {
     let cards = state.board.cards(&state.game.bridge, 0, &[]).await.ok()?;
     let names: Vec<(String, String, u64)> = cards
         .into_iter()
         .filter(|card| !card.name.is_empty() && card.id != 0)
         .map(|card| (card.name, card.full_name, card.id))
         .collect();
-    pick_focus(text, &names)
+    let prefer_first = matches!(source, "nation_destroyed" | "war_ended" | "annexed");
+    pick_focus(text, &names, prefer_first)
 }
 
 /// 纯匹配逻辑（与游戏连接解耦，方便单测）：`names` 是 (短名, 全名, id)。
-fn pick_focus(text: &str, names: &[(String, String, u64)]) -> Option<(String, u64)> {
+fn pick_focus(text: &str, names: &[(String, String, u64)], prefer_first: bool) -> Option<(String, u64)> {
     let mut best: Option<(usize, usize, String, u64)> = None; // (位置, 名字长度, 名字, id)
     for (name, full_name, id) in names {
         for needle in [full_name.as_str(), name.as_str()] {
@@ -874,11 +876,13 @@ fn pick_focus(text: &str, names: &[(String, String, u64)]) -> Option<(String, u6
                 continue;
             }
             let Some(pos) = text.rfind(needle) else { continue };
-            // 靠后的优先；同一位置时更长的名字优先（别让「魏」抢了「魏国」）
+            // 同一位置时更长的名字优先（别让「魏」抢了「魏国」）
             let better = match &best {
                 None => true,
                 Some((best_pos, best_len, _, _)) => {
-                    pos > *best_pos || (pos == *best_pos && needle.len() > *best_len)
+                    let same = pos == *best_pos;
+                    let pos_better = if prefer_first { pos < *best_pos } else { pos > *best_pos };
+                    pos_better || (same && needle.len() > *best_len)
                 }
             };
             if better {
@@ -908,7 +912,7 @@ fn next_idle_line(rt: &mut NarratorRuntime) -> Option<String> {
 async fn announce(state: &Arc<AppState>, cfg: &NarratorConfig, mut item: NarrateItem) {
     // 震撼级事件的三件套之一：先把镜头推到当事势力，观众才看得见「哪儿出事了」
     if item.tier >= 2 && cfg.focus_on_event {
-        if let Some((name, id)) = resolve_focus(state, &item.text).await {
+        if let Some((name, id)) = resolve_focus(state, &item.text, &item.source).await {
             item.focus = name;
             crate::live::focus_nation(state.clone(), id);
         }
@@ -1244,13 +1248,22 @@ mod variant_tests {
             ("吴国".to_string(), "东吴".to_string(), 3u64),
         ];
         // 宣战：被宣的一方才有看点
-        assert_eq!(pick_focus("魏国向蜀国宣战。", &names).map(|v| v.1), Some(2));
-        // 灭国：亡的那个
-        assert_eq!(pick_focus("吴国攻灭蜀国。", &names).map(|v| v.1), Some(2));
+        assert_eq!(pick_focus("魏国向蜀国宣战。", &names, false).map(|v| v.1), Some(2));
         // 没提名字就不切镜头
-        assert!(pick_focus("一支无名军队越过了边境。", &names).is_none());
+        assert!(pick_focus("一支无名军队越过了边境。", &names, false).is_none());
         // 全名也算命中
-        assert_eq!(pick_focus("东吴宣布中立。", &names).map(|v| v.1), Some(3));
+        assert_eq!(pick_focus("东吴宣布中立。", &names, false).map(|v| v.1), Some(3));
+    }
+
+    #[test]
+    fn 灭国事件把镜头给动手的那一方() {
+        let names = vec![
+            ("滁州市".to_string(), "滁州市".to_string(), 7u64),
+            ("灵璧县".to_string(), "灵璧县".to_string(), 9u64),
+        ];
+        // 最后出现的往往正是刚死掉的势力，镜头推过去只剩一片空白
+        assert_eq!(pick_focus("滁州市灭亡了灵璧县。", &names, false).map(|v| v.1), Some(9));
+        assert_eq!(pick_focus("滁州市灭亡了灵璧县。", &names, true).map(|v| v.1), Some(7));
     }
 
     #[test]
