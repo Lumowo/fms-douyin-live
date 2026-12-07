@@ -62,12 +62,15 @@
       radial-gradient(820px 500px at 50% 110%, rgba(224, 102, 75, .07), transparent 62%);
   }
   body::after {
-    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .5;
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .85;
     background-image:
+      var(--glass-grain),
       linear-gradient(rgba(255, 255, 255, .022) 1px, transparent 1px),
       linear-gradient(90deg, rgba(255, 255, 255, .022) 1px, transparent 1px);
-    background-size: 34px 34px;
+    background-size: 220px 220px, 34px 34px, 34px 34px;
   }
+  /* 全屏纸纹：放到内容层之下，只给底色加纤维，不压住卡片的通透感 */
+  .app::after { content: none; }
   .app { position: relative; z-index: 1; display: flex; height: 100vh; min-height: 0; }
   .hidden { display: none !important; }
   ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -695,10 +698,14 @@
       radial-gradient(760px 460px at 92% 4%, rgba(168, 53, 42, .08), transparent 60%);
   }
   html[data-theme="light"] body::after {
-    opacity: .8;
+    opacity: 1;
     background-image:
-      linear-gradient(rgba(92, 74, 49, .035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(92, 74, 49, .035) 1px, transparent 1px);
+      var(--glass-grain),
+      radial-gradient(700px 540px at 16% 20%, rgba(146, 120, 86, .06), transparent 70%),
+      radial-gradient(780px 580px at 78% 70%, rgba(146, 120, 86, .05), transparent 72%),
+      linear-gradient(rgba(92, 74, 49, .022) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(92, 74, 49, .022) 1px, transparent 1px);
+    background-size: 220px 220px, auto, auto, 34px 34px, 34px 34px;
   }
   html[data-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(92, 74, 49, .16); }
   html[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(92, 74, 49, .26); }
@@ -868,7 +875,9 @@
     --glass-edge: rgba(255, 255, 255, .14);
     --glass-hi: rgba(255, 255, 255, .12);
     --glass-shadow: 0 4px 10px rgba(0, 0, 0, .34), 0 22px 48px rgba(0, 0, 0, .28);
-    --glass-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.05'/></svg>");
+    --glass-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='4' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='220' height='220' filter='url(%23f)' opacity='0.05'/></svg>");
+    /* 宣纸纤维：细密斜纹，只在纸本主题加强 */
+    --paper-fiber: repeating-linear-gradient(112deg, rgba(146, 120, 86, .022) 0 1px, transparent 1px 7px);
   }
   /* 底色：留住彩光，玻璃才有东西可折射 */
   body::before{
@@ -883,7 +892,7 @@
   .card, .hero, .stat, .chg-hero, .narrator-bubble{
     background-image: var(--glass-grain), linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .012));
     background-color: var(--glass-fill);
-    background-size: 160px 160px, auto;
+    background-size: 220px 220px, auto;
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
     border: 1px solid var(--glass-edge);
@@ -894,7 +903,7 @@
   .rail{
     background-image: var(--glass-grain), linear-gradient(180deg, rgba(255, 255, 255, .04), rgba(255, 255, 255, .012));
     background-color: rgba(14, 19, 26, .55);
-    background-size: 160px 160px, auto;
+    background-size: 220px 220px, auto;
     border-right: 1px solid var(--glass-edge);
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
@@ -946,7 +955,8 @@
   html[data-theme="light"] .stat,
   html[data-theme="light"] .chg-hero,
   html[data-theme="light"] .narrator-bubble{
-    background-image: linear-gradient(180deg, rgba(255, 252, 246, .80), rgba(255, 248, 238, .48));
+    background-image: var(--glass-grain), var(--paper-fiber), linear-gradient(180deg, rgba(255, 252, 246, .80), rgba(255, 248, 238, .48));
+    background-size: 220px 220px, auto, auto;
     background-color: var(--glass-fill);
   }
   html[data-theme="light"] .rail{ background-image: linear-gradient(180deg, rgba(255, 251, 243, .84), rgba(252, 243, 228, .62)); background-color: rgba(252, 244, 231, .68); }
