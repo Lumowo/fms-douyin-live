@@ -1043,9 +1043,14 @@ pub async fn api_rules_set(
     target_cooldown_s: u64,
     max_amount: u32,
 ) -> Result<Value, String> {
-    state.rules.set(
-        &action,
-        crate::live::rules::ActionLimit { enabled, per_viewer_min, target_cooldown_s, max_amount },
-    );
+    let limit = crate::live::rules::ActionLimit { enabled, per_viewer_min, target_cooldown_s, max_amount };
+    state.rules.set(&action, limit.clone());
+    // 落盘：这张表以前只在内存里，改完一重启就回默认档
+    let snapshot = {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.rules.insert(action.clone(), limit);
+        cfg.clone()
+    };
+    state.save_config(&snapshot);
     Ok(json!({ "ok": true, "rules": state.rules.snapshot() }))
 }

@@ -1337,6 +1337,7 @@
         <div class="card-tabs" data-card-tabs>
           <button class="card-tab active" data-card-tab="douyin">抖音直播间</button>
           <button class="card-tab" data-card-tab="giftRule">设置礼物</button>
+          <button class="card-tab" data-card-tab="quota">观众配额</button>
           <button class="card-tab" data-card-tab="narrator">AI 解说</button>
           <button class="card-tab" data-card-tab="likeReward">点赞奖励</button>
           <button class="card-tab" data-card-tab="shell">桌面与启动</button>
@@ -1361,6 +1362,22 @@
             <div class="hint mt" id="seenGifts">同 ID 会覆盖原映射</div>
           </div>
           <div class="hint mt">设置方法：先连上直播间并让观众送一个礼物，上面会出现「出现但未配置」的礼物，点一下自动填入，再选动作保存即可。测试页的 mock.gift.* 只用于模拟。</div>
+        </div>
+
+        <div class="card tab-card hidden" data-card-panel="quota">
+          <div class="card-head"><h2>观众配额</h2><span class="hint" id="quotaViewers"></span></div>
+          <div class="hint">每个动作一行：能不能用、每人每分钟几次、同一个目标要等多久、一次最多多少个。改完立刻生效并写进 config.json，重启还在。</div>
+          <div class="scroll-y mt" style="max-height:340px">
+            <table>
+              <thead><tr><th>动作</th><th>允许</th><th>每人每分钟</th><th>目标冷却(秒)</th><th>单次上限</th></tr></thead>
+              <tbody id="quotaRows"><tr><td colspan="5" class="empty">读取中…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="hint mt">「每人每分钟」填 0 表示不限次数；「单次上限」是军队数、金币数这类数量上限，填 0 表示不限。</div>
+          <div class="row mt">
+            <button class="btn grow" id="quotaReload">重新读取</button>
+          </div>
+          <div class="hint mt" id="quotaHint">动一次存一次，不用点保存。</div>
         </div>
 
           <div class="card tab-card hidden" data-card-panel="narrator">
@@ -1694,6 +1711,8 @@ document.querySelectorAll('[data-card-tabs]').forEach((bar) => {
     scope.querySelectorAll('[data-card-panel]').forEach((card) => {
       card.classList.toggle('hidden', card.dataset.cardPanel !== key);
     });
+    // 配额表切回来时重新拉一次，别显示上一次（比如被 CDP 或别处改过）的旧值
+    if (key === 'quota') loadRules();
   });
 });
 
@@ -3163,12 +3182,103 @@ function setupBoardPanel() {
   setInterval(() => { if (boardTabActive()) loadBoard(); }, 4000);
 }
 
+/* ---------- 观众配额（设置页） ---------- */
+const QUOTA_LABELS = {
+  army: '增兵', corruption: '反腐', rebellion: '煽动叛乱', war: '宣战',
+  ceasefire: '停战', alliance: '结盟', vassalize: '收附庸', annex: '吞并',
+  civilWar: '内战', expand: '扩张', tradeAgreement: '签贸易', cancelTrade: '废贸易',
+  exitAlliance: '退出同盟', dissolveAlliance: '解散同盟', releaseVassal: '解除附庸',
+  independence: '独立', join: '加入势力', likeBonus: '点赞奖励', misc: '其他',
+};
+// 表格里的顺序按「节目里出得多」排，别让后端按字母排出来的顺序（结盟/吞并/增兵…）看着发懵
+const QUOTA_ORDER = [
+  'army', 'corruption', 'expand', 'rebellion', 'alliance', 'vassalize', 'war',
+  'ceasefire', 'annex', 'civilWar', 'join', 'likeBonus', 'tradeAgreement', 'cancelTrade',
+  'exitAlliance', 'dissolveAlliance', 'releaseVassal', 'independence', 'misc',
+];
+
+function renderQuota(snap) {
+  const body = document.getElementById('quotaRows');
+  if (!body || !snap) return;
+  const viewers = document.getElementById('quotaViewers');
+  if (viewers) {
+    viewers.textContent = snap.trackedViewers ? `本场记过 ${snap.trackedViewers} 位观众` : '';
+  }
+  const rows = snap.limits || [];
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="5" class="empty">没有配额表</td></tr>';
+    return;
+  }
+  body.innerHTML = '';
+  const rank = (k) => {
+    const i = QUOTA_ORDER.indexOf(k);
+    return i < 0 ? QUOTA_ORDER.length : i;
+  };
+  const rowsSorted = [...rows].sort((a, b) => rank(a.action) - rank(b.action));
+  for (const r of rowsSorted) {
+    const tr = document.createElement('tr');
+    tr.dataset.action = r.action;
+    tr.innerHTML = `<td>${escapeHtml(QUOTA_LABELS[r.action] || r.action)}</td>`
+      + `<td><input type="checkbox" data-f="enabled" style="width:auto" ${r.enabled ? 'checked' : ''} /></td>`
+      + `<td><input type="number" min="0" max="60" step="1" data-f="perViewerMin" value="${Number(r.perViewerMin) || 0}" /></td>`
+      + `<td><input type="number" min="0" max="3600" step="5" data-f="targetCooldownS" value="${Number(r.targetCooldownS) || 0}" /></td>`
+      + `<td><input type="number" min="0" max="9999" step="1" data-f="maxAmount" value="${Number(r.maxAmount) || 0}" /></td>`;
+    // 改一格存一格：主播调完不用再记着点保存
+    tr.querySelectorAll('input').forEach((inp) => {
+      inp.addEventListener('change', () => saveQuotaRow(tr));
+    });
+    body.appendChild(tr);
+  }
+}
+
+async function saveQuotaRow(tr) {
+  const action = tr.dataset.action;
+  const pick = (f) => tr.querySelector(`[data-f="${f}"]`);
+  const hint = document.getElementById('quotaHint');
+  const payload = {
+    action,
+    enabled: pick('enabled').checked,
+    perViewerMin: Math.max(0, Math.round(Number(pick('perViewerMin').value) || 0)),
+    targetCooldownS: Math.max(0, Math.round(Number(pick('targetCooldownS').value) || 0)),
+    maxAmount: Math.max(0, Math.round(Number(pick('maxAmount').value) || 0)),
+  };
+  try {
+    const data = await tauriInvoke('api_rules_set', payload);
+    if (data && data.ok) {
+      renderQuota(data.rules);
+      if (hint) {
+        hint.textContent = `已保存 · ${QUOTA_LABELS[action] || action}`;
+        hint.classList.remove('bad');
+      }
+    } else if (hint) {
+      hint.textContent = (data && data.error) || '保存失败';
+      hint.classList.add('bad');
+    }
+  } catch (e) {
+    if (hint) {
+      hint.textContent = '保存失败：' + e;
+      hint.classList.add('bad');
+    }
+  }
+}
+
+async function loadRules() {
+  try {
+    const data = await tauriInvoke('api_rules');
+    if (data && data.ok) renderQuota(data.rules);
+  } catch (e) {
+    console.warn('loadRules', e);
+  }
+}
+document.getElementById('quotaReload').onclick = loadRules;
+
 loadState();
 loadGifts();
 loadChanges();
 loadShell();
 loadMaps();
 loadNarratorConfig();
+loadRules();
 setInterval(loadState, 3000);
 setInterval(loadGifts, 10000);
 setupBoardPanel();

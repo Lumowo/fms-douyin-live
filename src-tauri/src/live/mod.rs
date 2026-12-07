@@ -158,6 +158,22 @@ pub async fn handle_comment(
         return json!({ "ok": false, "error": message });
     }
 
+    // 加入是免费的弹幕动作，一个刷屏号能把名单搅烂，所以这块也要过配额闸门。
+    // 之前只有礼物动作过了闸门，配额表里那条「加入势力」形同虚设。
+    if let crate::live::rules::Verdict::Deny(reason) =
+        state.rules.guard(viewer, crate::live::rules::key_of("join"), None, 1)
+    {
+        let message = format!("{name} 想加入「{join_name}」，但{reason}");
+        state.push_event(
+            FmsEvent::new("join", message.clone())
+                .with_viewer(name)
+                .with_text(text)
+                .with_ok(false)
+                .with_ignored(),
+        );
+        return json!({ "ok": false, "ignored": true, "throttled": true, "error": message });
+    }
+
     let nations = match state.game.list_nations(true).await {
         Ok(nations) => nations,
         Err(err) => {

@@ -75,6 +75,9 @@ pub struct Config {
     /// 观众动作生效后是否把镜头切到该国。
     /// 默认关：每来一个动作就推一次镜头、停 25 秒再回全景，事件一密画面就一直在晃。
     pub focus_on_action: bool,
+    /// 观众动作配额（短键 → 限额）。空表示全用 `Rules::with_defaults()` 的默认档。
+    /// 之前这张表只在内存里，主播在界面上改完一重启就没了。
+    pub rules: std::collections::HashMap<String, crate::live::rules::ActionLimit>,
 }
 
 impl Default for Config {
@@ -94,6 +97,7 @@ impl Default for Config {
             auto_start_game: false,
             narrator: NarratorConfig::default(),
             focus_on_action: false,
+            rules: std::collections::HashMap::new(),
         }
     }
 }
@@ -604,6 +608,14 @@ impl AppState {
             }
         }
         let service = GameService::new(config.debug_port);
+        // 配额表：先铺默认档，再用 config.json 里存的那份盖上去（没存过就全是默认）
+        let rules = {
+            let rules = crate::live::rules::Rules::with_defaults();
+            for (action, limit) in &config.rules {
+                rules.set(action, limit.clone());
+            }
+            rules
+        };
         let state = Arc::new(Self {
             version: env!("CARGO_PKG_VERSION"),
             connected: AtomicBool::new(false),
@@ -629,7 +641,7 @@ impl AppState {
             narrator: Mutex::new(crate::show::narrator::NarratorRuntime::default()),
             tts: Mutex::new(crate::show::tts::TtsRuntime::default()),
             board: crate::world::board::Board::new(),
-            rules: crate::live::rules::Rules::with_defaults(),
+            rules,
             online: AtomicU64::new(0),
             last_open_announce: AtomicI64::new(0),
             last_close_announce: AtomicI64::new(0),
