@@ -69,7 +69,11 @@ pub fn stop(state: &Arc<AppState>) -> Value {
 }
 
 /// 开播口播：先说清楚「这局有多少国、你要怎么参与」，观众才接得上话。
+/// 60 秒去抖——断线重连、手动重连常在一两秒内回来，不能反复喊「开播了」。
 async fn announce_open(state: &Arc<AppState>) {
+    if !state.claim_open_announce(60_000) {
+        return;
+    }
     let nations = state.game.list_nations(false).await.map(|list| list.len()).unwrap_or(0);
     let line = if nations > 0 {
         format!("开播了。今晚这块大陆上有{nations}个势力，进场先发「加入 国名」，你的礼物就是他们的国运")
@@ -80,7 +84,11 @@ async fn announce_open(state: &Arc<AppState>) {
 }
 
 /// 收播口播：给这一场一个结算，观众才有「下次还来」的理由。
+/// 30 秒去抖——「主播下播」和「连接被服务器关闭」经常前后脚到，别说两遍。
 fn announce_close(state: &Arc<AppState>, gifts: u64) {
+    if !state.claim_close_announce(30_000) {
+        return;
+    }
     let line = if gifts > 0 {
         format!("本场收播。今晚一共{gifts}份礼物，改写了这块大陆的模样，下一场见")
     } else {

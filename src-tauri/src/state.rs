@@ -4,7 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,10 @@ use crate::membership::MembershipStore;
 use crate::queue::SerialQueue;
 
 pub const EVENT_LIMIT: usize = 400;
+/// 高频互动类事件的保留上限。直播间一开播，进场/点赞/关注能在一分钟内刷上百条，
+/// 把战报、灭亡这些「节目内容」全挤到 400 条之外。这里按类单独限额，
+/// 超了就丢最早的那几条，保证时间线不被互动淹没。
+const EVENT_KIND_CAPS: &[(&str, usize)] = &[("enter", 60), ("like", 60), ("social", 40)];
 /// `/api/state` 只返回最近 120 条
 pub const EVENT_VIEW_LIMIT: usize = 120;
 pub const CHANGE_LIMIT: usize = 100;
@@ -26,6 +30,30 @@ pub const QUEUE_LIMIT: usize = 200;
 
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+/// 事件流裁剪：先按「高频互动类」各自限额，再压总量。
+/// 抽成纯函数是为了能直接单测，不用起整个 AppState。
+pub fn trim_events(events: &mut Vec<FmsEvent>) {
+    for (kind, cap) in EVENT_KIND_CAPS {
+        let hits = events.iter().filter(|e| e.kind == *kind).count();
+        if hits > *cap {
+            // 只丢这个类最早的几条，别动时间线上其他内容
+            let mut to_drop = hits - *cap;
+            events.retain(|e| {
+                if to_drop > 0 && e.kind == *kind {
+                    to_drop -= 1;
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+    }
+    if events.len() > EVENT_LIMIT {
+        let excess = events.len() - EVENT_LIMIT;
+        *events = events.split_off(excess);
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -501,9 +529,12 @@ pub struct AppState {
     pub board: crate::world::board::Board,
     /// 观众互动配额
     pub rules: crate::live::rules::Rules,
-    /// 开战公投
     /// 抖音在线人数（RoomUserSeq 推送，断开归零）
     pub online: AtomicU64,
+    /// 上次「开播口播」的时间戳（毫秒），用于去抖：断线重连不该反复喊开播
+    pub last_open_announce: AtomicI64,
+    /// 上次「收播口播」的时间戳（毫秒），同上
+    pub last_close_announce: AtomicI64,
 }
 
 impl AppState {
@@ -557,6 +588,8 @@ impl AppState {
             board: crate::world::board::Board::new(),
             rules: crate::live::rules::Rules::with_defaults(),
             online: AtomicU64::new(0),
+            last_open_announce: AtomicI64::new(0),
+            last_close_announce: AtomicI64::new(0),
         });
         state.push_event(FmsEvent::new("system", "FMS 互动台已就绪"));
         state
@@ -626,14 +659,33 @@ impl AppState {
         {
             let mut events = self.events.lock().unwrap();
             events.push(event.clone());
-            if events.len() > EVENT_LIMIT {
-                let excess = events.len() - EVENT_LIMIT;
-                *events = events.split_off(excess);
-            }
+            trim_events(&mut events);
         }
         if let Some(handle) = self.app_handle.lock().unwrap().as_ref() {
             let _ = handle.emit("fms-event", &event);
         }
+    }
+
+    /// 开播口播去抖：距上次播报不足 `gap_ms` 就不播（断线重连常在一两秒内回来）
+    pub fn claim_open_announce(&self, gap_ms: i64) -> bool {
+        let now = now_ms();
+        let last = self.last_open_announce.load(Ordering::SeqCst);
+        if last != 0 && now - last < gap_ms {
+            return false;
+        }
+        self.last_open_announce.store(now, Ordering::SeqCst);
+        true
+    }
+
+    /// 收播口播去抖：同上，另外手动断开后 30 秒内重连不该再来一遍抱怨
+    pub fn claim_close_announce(&self, gap_ms: i64) -> bool {
+        let now = now_ms();
+        let last = self.last_close_announce.load(Ordering::SeqCst);
+        if last != 0 && now - last < gap_ms {
+            return false;
+        }
+        self.last_close_announce.store(now, Ordering::SeqCst);
+        true
     }
 
     /// 广播自定义事件（如解说气泡 `fms-narrate`）
@@ -797,5 +849,54 @@ impl AppState {
         let running = crate::link::process::game_running();
         *self.game_running_cache.lock().unwrap() = (now, running);
         running
+    }
+}
+
+#[cfg(test)]
+mod trim_tests {
+    use super::*;
+
+    fn ev(kind: &str) -> FmsEvent {
+        FmsEvent::new(kind, format!("{kind} 事件"))
+    }
+
+    #[test]
+    fn battle_lines_survive_enter_flood() {
+        let mut events = Vec::new();
+        for _ in 0..150 {
+            events.push(ev("enter"));
+        }
+        events.push(ev("fall"));
+        trim_events(&mut events);
+
+        assert_eq!(events.iter().filter(|e| e.kind == "enter").count(), 60, "进场只留 60 条");
+        assert_eq!(events.iter().filter(|e| e.kind == "fall").count(), 1, "战报不能被挤掉");
+    }
+
+    #[test]
+    fn order_is_kept_after_trim() {
+        let mut events = Vec::new();
+        events.push(ev("fall"));
+        for _ in 0..80 {
+            events.push(ev("enter"));
+        }
+        events.push(ev("fall"));
+        trim_events(&mut events);
+
+        let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(kinds.first(), Some(&"fall"), "开头那条战报不能被互动挤掉");
+        assert_eq!(kinds.last(), Some(&"fall"), "新来的战报在末尾");
+    }
+
+    #[test]
+    fn total_limit_still_applies() {
+        let mut events = Vec::new();
+        for i in 0..500 {
+            let mut e = ev("war");
+            e.id = format!("w-{i}");
+            events.push(e);
+        }
+        trim_events(&mut events);
+        assert_eq!(events.len(), EVENT_LIMIT);
     }
 }
