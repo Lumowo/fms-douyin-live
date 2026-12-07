@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::state::{now_ms, AppState, NarratorConfig};
+use crate::state::{now_ms, AppState, FmsEvent, NarratorConfig};
 
 /// 前端保留的解说条数
 pub const ITEM_LIMIT: usize = 60;
@@ -401,6 +401,28 @@ fn dedupe_capital_name(text: &str) -> String {
 /// 游戏文案常写成「因为……，某国……」「……，因此……」这种解释性长句；
 /// 直播口播要的是干脆的报幕：谁、干了什么、结果如何。
 /// 这里按标点切句切分句，丢掉连词和「因为……」的解释段，最后统一收句号。
+fn contains_cjk(s: &str) -> bool {
+    s.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
+}
+
+/// 游戏没给中文报文时，按事件类型补一句「有头有尾」的中文报幕。
+fn zh_fallback(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "family_fate" => "一页家谱翻过去，某一家的名字换了行。",
+        "nation_founded" => "一面新旗立了起来，史书又添一行。",
+        "nation_restored" => "旧旗重新挂回去，只是人换了一批。",
+        "leader_appointed" => "位子换了人坐，礼数照旧。",
+        "leader_died" => "灯灭了，位子空出来。",
+        "election_held" => "票投完了，名字定在纸上。",
+        "state_reformed" => "旧章程撕了，新条文贴上门。",
+        "dynasty_changed" => "牌匾换了字，底下的官还在。",
+        "trade_agreement_signed" => "两家的货又能过境了，税照收。",
+        "alliance_formed" => "两家把绳子系到一处，先看着。",
+        "alliance_dissolved" => "绳子解了，各走各的路。",
+        _ => return None,
+    })
+}
+
 fn polish_event_text(raw: &str) -> Option<String> {
     let normalized = dedupe_capital_name(&squeeze_cjk_spaces(
         &raw.trim()
@@ -464,6 +486,16 @@ fn build_event_item(rt: &mut NarratorRuntime, event: &Value) -> Option<NarrateIt
         return None;
     }
     let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    // 有些事件游戏只给英文键名（「family · founded」），照念出去像系统报错；
+    // 认得的类型换一句中文报幕，认不得的宁可不说，也不念这串字母。
+    let text = if contains_cjk(&text) {
+        text
+    } else {
+        match zh_fallback(&kind) {
+            Some(line) => line.to_string(),
+            None => return None,
+        }
+    };
     let important = event.get("important").and_then(|v| v.as_bool()).unwrap_or(false);
     let tier = tier_of(&kind, important);
     let tone = tone_for(&kind);
@@ -675,6 +707,14 @@ async fn tick(state: &Arc<AppState>) {
                     continue;
                 }
                 let Some(item) = build_event_item(&mut rt, event) else { continue };
+                // 同一条战报也灌进「事件流」：面板不能只有系统消息和礼物
+                let feed_kind = match item.tone.as_str() {
+                    "war" => "war",
+                    "rise" => "rise",
+                    "fall" => "fall",
+                    _ => "court",
+                };
+                state.push_event(FmsEvent::new(feed_kind, item.text.clone()));
                 // 同类型刷屏只保一条：连续宣战、连续同盟不至于念成流水账
                 if item.tier < 2 {
                     let same_in_queue = rt.pending.iter().any(|q| q.source == item.source);

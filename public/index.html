@@ -382,6 +382,20 @@
   .log .item.bad { border-left-color: rgba(255, 92, 106, .85); background: rgba(255, 92, 106, .05); }
   .log .item.bad .k { background: rgba(255, 92, 106, .2); color: #FFAFB6; }
   .log .item.bad .m { color: #FFC7CC; }
+  /* 战报：震撼级偏朱红，缓和级偏赭石，朝堂偏黛 */
+  .log .item.war { border-left-color: rgba(224, 102, 75, .95); background: rgba(224, 102, 75, .05); }
+  .log .item.war .k { background: rgba(224, 102, 75, .22); color: #FFD8CC; }
+  .log .item.war .av { background: linear-gradient(150deg, #E0664B, #9E3524); }
+  .log .item.war .m { color: var(--text); }
+  .log .item.rise { border-left-color: rgba(138, 154, 91, .9); }
+  .log .item.rise .k { background: rgba(138, 154, 91, .2); color: #DDE6C4; }
+  .log .item.rise .av { background: linear-gradient(150deg, #8A9A5B, #5C6B39); }
+  .log .item.fall { border-left-color: rgba(120, 108, 132, .9); }
+  .log .item.fall .k { background: rgba(120, 108, 132, .22); color: #DDD3E4; }
+  .log .item.fall .av { background: linear-gradient(150deg, #786C84, #4A4052); }
+  .log .item.court { border-left-color: rgba(150, 132, 104, .85); }
+  .log .item.court .k { background: rgba(150, 132, 104, .2); color: #E8DCC8; }
+  .log .item.court .av { background: linear-gradient(150deg, #A08F72, #6B5B42); }
   .log .item.sys { border-left-color: rgba(224, 102, 75, .6); }
   .log .item.sys .k { background: rgba(224, 102, 75, .16); color: #F7C6B8; }
   .log .item.sys .av { background: rgba(224, 102, 75, .14); color: #F7C6B8; }
@@ -1108,6 +1122,7 @@
               <h2>事件流</h2>
               <span class="mini-tabs">
                 <button class="mini-tab active" data-log-tab="all">全部</button>
+                <button class="mini-tab" data-log-tab="war">战报</button>
                 <button class="mini-tab" data-log-tab="change">变动</button>
                 <button class="mini-tab" data-log-tab="gift">礼物</button>
               </span>
@@ -1137,8 +1152,8 @@
             </div>
             <div id="boardWrap" class="scroll-y board-wrap hidden">
               <table>
-                <thead><tr><th>势力</th><th>省份</th><th>人口</th><th>国库</th><th>军力</th></tr></thead>
-                <tbody id="boardRows"><tr><td colspan="5" class="empty">等待游戏连接…</td></tr></tbody>
+                <thead><tr><th>势力</th><th>省份</th><th>人口</th></tr></thead>
+                <tbody id="boardRows"><tr><td colspan="3" class="empty">正在读盘面…</td></tr></tbody>
               </table>
             </div>
             <div class="hint" id="boardHint" style="padding:0 14px 10px">点名字加入该势力 · 点一行推镜头</div>
@@ -1149,8 +1164,8 @@
             <section class="card card-change">
               <div class="card-head"><h2>本次变动</h2><span id="changeCount" class="hint" style="display:none"></span>
                 <div class="seg" id="chgScope">
-                  <button type="button" data-scope="live" class="on">互动</button>
-                  <button type="button" data-scope="all">全图</button>
+                  <button type="button" data-scope="all" class="on">全图</button>
+                  <button type="button" data-scope="live">互动</button>
                 </div>
               </div>
 
@@ -1616,7 +1631,7 @@ function renderLikeReward(cfg) {
 }
 
 let chgBase = null; // 本次变动的基线快照（开播时重置）
-let chgScope = 'live'; // live = 只看互动势力；all = 全图
+let chgScope = 'all'; // all = 全图（默认，天下自己打的也算）；live = 只看观众操作过的势力
 const chgInteracted = new Set(); // 本场有观众操作过的势力名
 let chgLastNations = []; // 最近一次势力列表，供范围切换重算
 
@@ -1627,10 +1642,18 @@ function hexAlpha(hex, a) {
   return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${a})`;
 }
 
-// 同一势力在榜上 / 汇总卡里保持同一颜色：游戏没给色，就按 id 稳定散列
+// 势力配色：统一形象色仍是纸墨朱砂，但不同势力必须能一眼分开——
+// 十一支低饱和矿物色（朱砂、赭石、松绿、黛青、胭脂…），按 id 稳定散列，重启也不变色。
+const NATION_TONES = [
+  '#D2553A', '#B4793F', '#8A9A5B', '#5F8C8A', '#5A7BA6',
+  '#7B6A9B', '#A26B84', '#9A8A6B', '#6E8497', '#C08A5E', '#7E8C6A',
+];
 function nationColor(n) {
-  if (n && n.color) return n.color;
-  return '#E0664B';
+  if (n && typeof n.color === 'string' && n.color.trim()) return n.color;
+  const key = String((n && (n.id ?? n.name)) || '?');
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return NATION_TONES[h % NATION_TONES.length];
 }
 
 function fmtClock(ms) {
@@ -1688,10 +1711,8 @@ async function loadState() {
     renderLikeReward(state.likeReward);
     renderNarrator(state.narrator);
     renderTts(state.tts);
-    if (!window.__logRendered && state.events?.length) {
-      renderLog(state.events);
-      window.__logRendered = true;
-    }
+    // 事件流以服务端事件表为准：每次轮询整体重画，刷新页面、重连之后历史都还在
+    renderLog(state.events || []);
     if (state.connected && !lastConnected) loadMaps(true);
     lastConnected = !!state.connected;
   } catch {
@@ -1826,9 +1847,9 @@ function renderChangeSummary(list) {
   if (!chgBase || chgBase.key !== key) {
     chgBase = snap();
   } else if (!chgBase.settled) {
-    // 世界可能还在加载：名单与总省数连续 3 次一致才锁定基线，避免虚假涨跌
-    const sig = list.length + ':' + list.reduce((s, n) => s + (n.provinceCount || 0), 0);
-    if (chgBase.sig === sig) {
+    // 世界刚加载时名单会一条条冒出来，以「势力家数」稳定三次为界锁定基线；
+    // 不能用总省数当签名——打仗本来就会改省数，一改就重置基线，页面永远是 0。
+    if (chgBase.count === list.length) {
       chgBase.hits += 1;
       if (chgBase.hits >= 3) chgBase.settled = true;
     } else {
@@ -1867,19 +1888,30 @@ function renderChangeSummary(list) {
   const deltas = [];
   for (const n of rows) {
     const before = chgBase.map.get(String(n.id));
+    // 新冒出来的势力不算“涨地”：它本来就在，只是名字刚读出，算进来会凭空 +76
+    if (before == null) continue;
     const now = n.provinceCount || 0;
-    const d = before == null ? now : now - before;
+    const d = now - before;
     if (d > 0) gain += d;
     else if (d < 0) loss += -d;
     deltas.push({ n, d });
   }
+  // 名单里彻底消失的势力（亡国），按基线省份记入「失去」
+  if (!scopedLive) {
+    for (const [id, before] of chgBase.map) {
+      if (!rows.some((n) => String(n.id) === id)) loss += before;
+    }
+  }
   const net = ready ? gain - loss : 0;
   const baseScoped = rows.filter((n) => chgBase.map.has(String(n.id))).length;
-  const nationDelta = ready ? rows.length - baseScoped : 0;
+  // 净增势力要跟「全图家数」比：按名单交集算会把已经亡国的漏掉，显得天下没变
+  const nationDelta = ready ? (scopedLive ? rows.length - baseScoped : rows.length - chgBase.count) : 0;
 
   // 本场涨地最多的势力（无人涨地时退回第一势力）
+  const fallback = [...list].sort((a, b) => (b.provinceCount || 0) - (a.provinceCount || 0))[0];
   const mover = (ready && deltas.filter((x) => x.d > 0).sort((a, b) => b.d - a.d)[0])
-    || deltas.sort((a, b) => (b.n.provinceCount || 0) - (a.n.provinceCount || 0))[0];
+    || deltas.sort((a, b) => (b.n.provinceCount || 0) - (a.n.provinceCount || 0))[0]
+    || (fallback ? { n: fallback, d: 0 } : null);
 
   const crest = document.getElementById('chgCrest');
   const delta = document.getElementById('chgDelta');
@@ -2010,26 +2042,34 @@ function renderLog(list) {
   const log = document.getElementById('log');
   if (!log) return;
   window.__allEvents = list || [];
+  const WAR_KINDS = ['war', 'rise', 'fall', 'court'];
   const rows = (list || []).filter((e) => {
     const k = String(e.kind || '').toLowerCase();
     if (logFilter === 'all') return true;
+    if (logFilter === 'war') return WAR_KINDS.includes(k);
     if (logFilter === 'change') return k === 'change' || k === 'join';
     if (logFilter === 'gift') return k === 'gift';
     return true;
   });
+  // 先记住是不是停在底部，再清空重画
+  const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.innerHTML = '';
   if (!rows.length) {
-    log.innerHTML = '<div class="empty">暂时没有事件</div>';
+    const hint = { war: '还没有战报，等天下动手', change: '本场还没有观众改动', gift: '还没有收到礼物' }[logFilter] || '暂时没有事件';
+    log.innerHTML = `<div class="empty">${hint}</div>`;
     return;
   }
   for (const e of rows) log.appendChild(buildItem(e));
-  log.scrollTop = log.scrollHeight;
+  // 读旧记录时别被硬拽回底部：只有原本就在底部才自动跟随
+  if (stick) log.scrollTop = log.scrollHeight;
 }
 
 function buildItem(e) {
   const el = document.createElement('div');
   const kind = String(e.kind || 'system').toLowerCase();
+  const warKinds = ['war', 'rise', 'fall', 'court'];
   const tone = e.ok === false ? 'bad'
+    : warKinds.includes(kind) ? kind
     : kind === 'change' || kind === 'join' ? (kind === 'join' ? 'ok' : 'change')
     : kind === 'gift' ? 'gift'
     : kind === 'test' ? 'test'
@@ -2039,7 +2079,10 @@ function buildItem(e) {
   const time = new Date(e.time).toLocaleTimeString('zh-CN', { hour12: false });
   const who = message.trim().split(/[\s，,]+/)[0] || '';
   const initial = kind === 'system' ? '◈' : (who.charAt(0).toUpperCase() || '·');
-  const badge = kind === 'system' ? 'SYS' : kind.toUpperCase().slice(0, 6);
+  const badge = {
+    system: '系统', war: '战报', rise: '崛起', fall: '败亡', court: '朝堂',
+    change: '变动', join: '加入', gift: '礼物', test: '测试', viewer: '互动',
+  }[kind] || '事件';
   el.innerHTML = `<span class="k">${escapeHtml(badge)}</span>`
     + `<span class="av">${escapeHtml(initial)}</span>`
     + `<span class="m">${escapeHtml(message)}</span>`
@@ -2813,14 +2856,11 @@ function refreshStateSoon() {
   stateTimer = setTimeout(() => { stateTimer = null; loadState(); }, 300);
 }
 
+// 新事件只负责“催一下”——真正的列表由 loadState 按服务端事件表整体重画，
+// 这样不会再出现「监听追加了但下一次轮询被覆盖」「刷新后历史消失」两种毛病。
 window.__TAURI__.event.listen('fms-event', (event) => {
   const item = event.payload;
   if (!item || !item.id) return;
-  if (!window.__logRendered) { window.__logRendered = true; }
-  const log = document.getElementById('log');
-  log.appendChild(buildItem(item));
-  while (log.children.length > 300) log.removeChild(log.firstChild);
-  log.scrollTop = log.scrollHeight;
   refreshStateSoon();
   if (item.kind === 'system') loadGifts();
   if (item.kind === 'change') loadChanges();
@@ -2956,8 +2996,8 @@ function boardColor(c) {
 }
 
 function boardTabActive() {
-  const active = document.querySelector('[data-view-tab].active');
-  return !!active && active.dataset.viewTab === 'board';
+  const active = document.querySelector('[data-rank-tab="board"]');
+  return !!active && active.classList.contains('active');
 }
 
 async function loadBoard() {
@@ -2980,7 +3020,7 @@ async function loadBoard() {
   }
 
   if (!list.length) {
-    rows.innerHTML = '<tr><td colspan="5" class="empty">读不到盘面（游戏未连接？）</td></tr>';
+    rows.innerHTML = '<tr><td colspan="3" class="empty">读不到盘面（游戏未连接？）</td></tr>';
     return;
   }
 
@@ -2992,13 +3032,11 @@ async function loadBoard() {
   rows.innerHTML = list.slice(0, BOARD_ROWS).map((c) => {
     const d = c.detail || null;
     const pop = boardField(d, ['population', 'pop']);
-    const gold = boardField(d, ['gold', 'treasury', 'money']);
-    const army = boardField(d, ['army', 'military', 'troops']);
     const title = `${String(c.fullName || c.name || '').replace(/"/g, '')}｜${c.provinceCount} 个省份`;
     return `<tr data-nation="${Number(c.id) || 0}" title="${title}">` +
       `<td><span class="bt-dot" style="background:${boardColor(c.color)}"></span>` +
       `${c.leader ? '<span class="bt-crown">♛</span>' : ''}<span class="bt-name">${escapeHtml(c.name || '无名')}</span></td>` +
-      cell(c.provinceCount) + cell(pop) + cell(gold) + cell(army) + '</tr>';
+      cell(c.provinceCount) + cell(pop) + '</tr>';
   }).join('');
 
   rows.querySelectorAll('tr[data-nation]').forEach((tr) => {
@@ -3007,24 +3045,8 @@ async function loadBoard() {
 }
 
 function setupBoardPanel() {
-  const tabs = Array.from(document.querySelectorAll('[data-view-tab]'));
-  const nations = document.getElementById('nations');
-  const wrap = document.getElementById('boardWrap');
-  const hint = document.getElementById('boardHint');
-  if (!tabs.length || !nations || !wrap) return;
-
-  tabs.forEach((tab) => {
-    tab.onclick = () => {
-      tabs.forEach((t) => t.classList.toggle('active', t === tab));
-      const onBoard = tab.dataset.viewTab === 'board';
-      nations.classList.toggle('hidden', onBoard);
-      wrap.classList.toggle('hidden', !onBoard);
-      if (hint) hint.classList.toggle('hidden', onBoard);
-      if (onBoard) loadBoard();
-    };
-  });
-
-  nations.classList.remove('hidden');
+  // 三视图（按省份 / 观众 / 盘面）的点击绑定在文件末尾统一用 [data-rank-tab] 处理，
+  // 这里只负责盘面数据：开着盘面就每 4 秒刷一次，切到盘面立刻拉一次。
   loadBoard();
   setInterval(() => { if (boardTabActive()) loadBoard(); }, 4000);
 }
@@ -3137,6 +3159,7 @@ setupVotePanel();
       document.getElementById('membersWrap').classList.toggle('hidden', k !== 'members');
       document.getElementById('boardWrap').classList.toggle('hidden', k !== 'board');
       document.getElementById('boardHint').classList.toggle('hidden', k !== 'rank');
+      if (k === 'board') loadBoard();
     });
   });
 

@@ -6,9 +6,7 @@
     "加入"
   ],
   "giftRules": {
-    "mock.gift.reinforce": "placeArmy",
-    "mock.gift.corruptionDown": "lowerCorruption",
-    "mock.gift.ceasefire": "ceasefire"
+    "小心心": "placeArmy"
   },
   "army": {
     "count": 1.0,
@@ -49,8 +47,14 @@
     "macroInterval": 180,
     "eventGap": 8,
     "narrateLevel": "important",
+    "focusOnEvent": true,
+    "idleInterval": 30,
+    "narrateTypes": [
+      "nation_destroyed",
+      "viewer"
+    ],
     "ttsBackend": "edge",
-    "edgeVoice": "zh-CN-YunxiNeural",
+    "edgeVoice": "zh-CN-YunjianNeural",
     "ttsFallback": true,
     "ttsUrl": "http://127.0.0.1:9880/tts",
     "refAudio": "",
