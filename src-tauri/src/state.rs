@@ -502,7 +502,6 @@ pub struct AppState {
     /// 观众互动配额
     pub rules: crate::live::rules::Rules,
     /// 开战公投
-    pub vote: crate::live::vote::Vote,
     /// 抖音在线人数（RoomUserSeq 推送，断开归零）
     pub online: AtomicU64,
 }
@@ -557,7 +556,6 @@ impl AppState {
             tts: Mutex::new(crate::show::tts::TtsRuntime::default()),
             board: crate::world::board::Board::new(),
             rules: crate::live::rules::Rules::with_defaults(),
-            vote: crate::live::vote::Vote::new(),
             online: AtomicU64::new(0),
         });
         state.push_event(FmsEvent::new("system", "FMS 互动台已就绪"));
