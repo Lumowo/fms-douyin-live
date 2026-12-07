@@ -72,6 +72,18 @@ pub async fn overlay_close(app: AppHandle) {
 }
 
 #[tauri::command]
+pub async fn subtitle_open(app: AppHandle) -> Result<(), String> {
+    crate::app::open_subtitle(&app)
+}
+
+#[tauri::command]
+pub async fn subtitle_close(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("subtitle") {
+        let _ = w.close();
+    }
+}
+
+#[tauri::command]
 pub async fn gifts_open(app: AppHandle) -> Result<(), String> {
     crate::app::open_gifts(&app)
 }

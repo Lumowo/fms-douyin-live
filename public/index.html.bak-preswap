@@ -1,0 +1,2987 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>架空地图模拟器 · 互动控制台</title>
+<link rel="stylesheet" href="fonts/misans.css" />
+<style>
+  /* ============================================================
+     深空指挥舱 · 主控台
+     深色底 + 青色霓虹 + 左侧图标轨 + 事件流大卡 + 势力榜 + 直播时间轴
+     ============================================================ */
+  *, *::before, *::after { box-sizing: border-box; }
+  /* 标题/数字用「得意黑」（SIL OFL，免费商用），正文用 MiSans（小米免费商用） */
+  @font-face {
+    font-family: "Smiley Sans";
+    src: url("fonts/SmileySans-Oblique.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+  }
+  :root {
+    --bg: #05070C;
+    --panel: #0B0F16;
+    --panel-2: #0E131C;
+    --line: rgba(255, 255, 255, .07);
+    --line-2: rgba(255, 255, 255, .12);
+    --text: #E8EFF7;
+    --text-2: #A7B4C4;
+    --dim: #6B7889;
+    --muted: #55616F;
+    --cyan: #35E0F0;
+    --gold: #35E0F0;
+    --pink: #35E0F0;
+    --green: #35E0F0;
+    --violet: #35E0F0;
+    --orange: #35E0F0;
+    --red: #FF5C6A;
+    --r: 14px;
+    --num: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+    --ui: "MiSans VF", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    --disp: "Smiley Sans", "MiSans VF", "Microsoft YaHei UI", sans-serif;
+  }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); overflow: hidden;
+    color: var(--text);
+    font-family: var(--ui);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  /* 标题、按钮、关键数字统一走「得意黑」，一眼有节目感 */
+  .page-title h1, .card-head h2, .hero-name, .stat .v, .btn.primary,
+  .chg-sum b, .tl-now b, .sub-title, .nb-line b {
+    font-family: var(--disp); font-weight: 400; letter-spacing: .01em;
+  }
+  .page-title h1 { font-size: 17px; }
+  .card-head h2 { font-size: 14px; }
+  .stat .v { letter-spacing: 0; }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(900px 520px at 8% -10%, rgba(53, 224, 240, .10), transparent 62%),
+      radial-gradient(760px 460px at 92% 4%, rgba(53, 224, 240, .10), transparent 60%),
+      radial-gradient(820px 500px at 50% 110%, rgba(53, 224, 240, .07), transparent 62%);
+  }
+  body::after {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .5;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, .022) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, .022) 1px, transparent 1px);
+    background-size: 34px 34px;
+  }
+  .app { position: relative; z-index: 1; display: flex; height: 100vh; min-height: 0; }
+  .hidden { display: none !important; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .12); border-radius: 6px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .2); }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- 左侧图标轨 ---------- */
+  .rail {
+    flex: 0 0 84px; width: 84px;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 14px 0 12px;
+    background: linear-gradient(180deg, #0A0E15, #070A10 60%, #05070C);
+    border-right: 1px solid var(--line);
+    -webkit-app-region: drag;
+  }
+  .brand {
+    position: relative; width: 40px; height: 40px; margin-bottom: 18px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 12px;
+    background: linear-gradient(150deg, rgba(53, 224, 240, .22), rgba(53, 224, 240, .04));
+    box-shadow: inset 0 0 0 1px rgba(53, 224, 240, .35), 0 0 22px rgba(53, 224, 240, .18);
+    -webkit-app-region: no-drag;
+  }
+  .brand img { width: 26px; height: 26px; object-fit: contain; }
+  .brand-name, .brand-sub { display: none; }
+  .brand::after {
+    content: "FMS"; position: absolute; bottom: -14px; left: 50%; transform: translateX(-50%);
+    font-family: var(--num); font-size: 8px; letter-spacing: .18em; color: rgba(53, 224, 240, .55);
+  }
+  nav { width: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+  .nav-item {
+    position: relative; width: 100%; border: 0; background: transparent; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    padding: 12px 0 10px; color: var(--dim);
+    font-family: inherit; font-size: 11px; letter-spacing: .06em;
+    -webkit-app-region: no-drag;
+    transition: color .14s, background .14s;
+  }
+  .nav-item svg { width: 21px; height: 21px; }
+  .nav-item:hover { color: var(--text-2); background: rgba(255, 255, 255, .035); }
+  .nav-item.active { color: var(--cyan); background: linear-gradient(90deg, rgba(53, 224, 240, .12), transparent); }
+  .nav-item.active::before {
+    content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px;
+    background: var(--cyan); box-shadow: 0 0 12px var(--cyan); border-radius: 0 2px 2px 0;
+  }
+  .sidebar-foot {
+    margin-top: auto; width: 100%; padding: 9px 6px 0;
+    border-top: 1px solid var(--line);
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    -webkit-app-region: no-drag;
+  }
+  .status-block { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
+  .status-row {
+    display: flex; align-items: center; gap: 5px; justify-content: center;
+    font-size: 10px; color: var(--text-2); letter-spacing: .02em;
+    white-space: nowrap; max-width: 100%; overflow: hidden;
+  }
+  .status-row.muted {
+    color: var(--dim); font-family: var(--num); font-size: 9px;
+    letter-spacing: 0; flex-wrap: wrap; row-gap: 0; column-gap: 3px;
+  }
+  .status-row.muted b { color: var(--text-2); font-weight: 600; }
+  .sep { color: var(--dim); }
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto;
+    background: var(--red); box-shadow: 0 0 0 3px rgba(255, 92, 106, .12);
+    transition: background .2s, box-shadow .2s;
+  }
+  .dot.on { background: var(--green); box-shadow: 0 0 0 3px rgba(53, 224, 240, .14), 0 0 10px rgba(53, 224, 240, .6); }
+  .version { font-family: var(--num); font-size: 9.5px; color: var(--dim); letter-spacing: .06em; }
+  .theme-btn {
+    -webkit-app-region: no-drag;
+    display: flex; align-items: center; justify-content: center;
+    width: 30px; height: 28px; padding: 0; margin-bottom: 1px;
+    border: 1px solid var(--line); border-radius: 9px;
+    background: rgba(255, 255, 255, .04); color: var(--text-2);
+    font-family: var(--ui); font-size: 14px; line-height: 1;
+    cursor: pointer; transition: color .18s, border-color .18s, background .18s;
+  }
+  .theme-btn:hover { color: var(--cyan); border-color: rgba(93, 216, 240, .38); background: rgba(93, 216, 240, .09); }
+  html[data-theme="light"] .theme-btn { background: rgba(16, 32, 52, .04); border-color: rgba(16, 32, 52, .13); }
+  html[data-theme="light"] .theme-btn:hover { color: var(--cyan); border-color: rgba(11, 143, 161, .38); background: rgba(11, 143, 161, .08); }
+
+  /* ---------- 主体 ---------- */
+  .main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .topbar {
+    flex: 0 0 auto; height: 52px;
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 16px 0 20px;
+    -webkit-app-region: drag;
+    border-bottom: 1px solid rgba(255, 255, 255, .045);
+  }
+  .page-title h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: .01em; }
+  .page-title p { margin: 2px 0 0; font-size: 11px; color: var(--dim); }
+  .spacer { flex: 1 1 auto; }
+  .top-actions { display: flex; align-items: center; gap: 8px; -webkit-app-region: no-drag; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 30px; padding: 0 13px;
+    background: rgba(255, 255, 255, .045);
+    color: var(--text-2); border: 1px solid var(--line-2); border-radius: 9px;
+    font-family: inherit; font-size: 12px; letter-spacing: .02em;
+    text-decoration: none; cursor: pointer; white-space: nowrap;
+    transition: background .13s, color .13s, border-color .13s, box-shadow .13s;
+  }
+  .btn:hover { background: rgba(255, 255, 255, .09); color: var(--text); border-color: rgba(160, 190, 230, .3); }
+  .btn.primary {
+    color: #03141A; font-weight: 700;
+    background: linear-gradient(160deg, #4DE9F7, #1FC5D6);
+    border-color: transparent;
+    box-shadow: 0 6px 18px rgba(53, 224, 240, .22);
+  }
+  .btn.primary:hover { background: linear-gradient(160deg, #6CF0FB, #2FD4E4); color: #03141A; }
+  .btn.full { width: 100%; }
+  .tab-card > .btn.full { width: auto; align-self: flex-start; min-width: 190px; }
+  .scroller { margin: 0 auto; width: 100%; }
+  .scroller > * { margin-left: auto; margin-right: auto; }
+  .win-controls { display: flex; align-items: center; gap: 2px; margin-left: 6px; }
+  .win-controls button {
+    width: 30px; height: 30px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--dim);
+    font-family: inherit; font-size: 12px; cursor: pointer;
+    transition: background .12s, color .12s;
+  }
+  .win-controls button:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
+  .win-controls button.close:hover { background: #E03B4A; color: #fff; }
+
+  .content { flex: 1 1 auto; min-height: 0; padding: 14px 16px 12px; display: flex; flex-direction: column; }
+  .panel-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .scroller { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
+  .scroller > * { max-width: 940px; }
+
+  /* ---------- 离线提示 ---------- */
+  .offline {
+    flex: 0 0 auto; margin: 0 16px 8px; padding: 10px 14px;
+    display: flex; align-items: center; gap: 12px;
+    background: var(--glass-fill);
+    border: 1px solid var(--glass-edge); border-radius: 12px;
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+    box-shadow: var(--glass-shadow);
+  }
+  .offline-text { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--text-2); }
+  .offline-text b { color: #FFB7BE; font-size: 12.5px; }
+  .offline button { margin-left: auto; }
+  .offline .btn { margin-left: 0; }
+
+  /* ---------- 数据页骨架 ---------- */
+  .dash {
+    flex: 1 1 auto; min-height: 0;
+    display: grid; gap: 14px;
+    grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr) minmax(0, 1.02fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "hero hero hero"
+      "log  rank right"
+      "time time time";
+  }
+
+  /* 顶部状态条 */
+  .hero {
+    grid-area: hero;
+    display: flex; align-items: center; gap: 20px;
+    padding: 12px 16px;
+    border-radius: var(--r);
+    border: 1px solid rgba(53, 224, 240, .16);
+    background:
+      radial-gradient(420px 120px at 0% 50%, rgba(53, 224, 240, .16), transparent 70%),
+      linear-gradient(120deg, rgba(16, 32, 28, .55), rgba(10, 14, 20, .62) 46%, rgba(10, 14, 20, .5));
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .3);
+  }
+  .hero-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 0 1 auto; }
+  .live-dot {
+    width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto;
+    background: var(--green); box-shadow: 0 0 0 4px rgba(53, 224, 240, .14), 0 0 14px rgba(53, 224, 240, .7);
+  }
+  .live-dot.off { background: var(--red); box-shadow: 0 0 0 4px rgba(255, 92, 106, .12); }
+  .hero-conn { font-size: 12px; color: #9FE7BF; letter-spacing: .02em; white-space: nowrap; }
+  .hero-ava {
+    width: 42px; height: 42px; flex: 0 0 auto; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px; font-weight: 700; color: #061018;
+    background: linear-gradient(150deg, var(--cyan), #6BF0C8);
+    box-shadow: 0 6px 16px rgba(53, 224, 240, .22);
+  }
+  .hero-meta { min-width: 0; }
+  .hero-name {
+    font-size: 20px; font-weight: 700; letter-spacing: .01em; line-height: 1.2;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px;
+  }
+  .hero-sub { margin-top: 3px; font-size: 11.5px; color: var(--dim); font-family: var(--num); }
+  .hero-badges { display: flex; gap: 5px; margin-left: 4px; }
+  .hero-badges i {
+    width: 15px; height: 15px; border-radius: 4px; display: block;
+    background: linear-gradient(150deg, rgba(53, 224, 240, .85), rgba(53, 224, 240, .5));
+    box-shadow: 0 0 8px rgba(53, 224, 240, .3);
+  }
+  .stats { margin-left: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; flex: 0 0 auto; }
+  .stat {
+    position: relative; overflow: hidden;
+    display: flex; align-items: center; gap: 10px;
+    min-width: 132px; padding: 9px 12px;
+    border-radius: 11px;
+    background: linear-gradient(160deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .012));
+    border: 1px solid var(--line);
+  }
+  .stat .stat-ico {
+    order: -1; display: flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 9px; flex: 0 0 auto;
+    color: var(--tone, var(--cyan));
+    background: color-mix(in srgb, var(--tone, var(--cyan)) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tone, var(--cyan)) 28%, transparent);
+  }
+  .stat .stat-ico svg { width: 15px; height: 15px; }
+  .stat .k { font-size: 10.5px; color: var(--dim); letter-spacing: .06em; }
+  .stat .v {
+    margin-top: 1px;
+    font-family: var(--num); font-size: 22px; font-weight: 700; line-height: 1.05;
+    color: var(--tone, var(--cyan)); font-variant-numeric: tabular-nums;
+  }
+  .stat-note { display: none; }
+  .stat:nth-child(1) { --tone: var(--cyan); }
+  .stat:nth-child(2) { --tone: var(--gold); }
+  .stat:nth-child(3) { --tone: var(--pink); }
+  .stat:nth-child(4) { --tone: var(--green); }
+  .stat.accent-bad { border-color: rgba(255, 92, 106, .4); }
+  .stat.accent-bad .v { color: var(--red); }
+
+  /* 卡片通用 */
+  .card {
+    position: relative; display: flex; flex-direction: column; min-height: 0;
+    background: linear-gradient(170deg, rgba(18, 24, 34, .82), rgba(10, 14, 20, .9));
+    border: 1px solid var(--line); border-radius: var(--r);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .03);
+    overflow: hidden;
+  }
+  .card-head {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+    padding: 12px 14px 10px;
+  }
+  .card-head h2 {
+    margin: 0; display: flex; align-items: center; gap: 7px;
+    font-size: 13.5px; font-weight: 650; letter-spacing: .04em;
+  }
+  .card-head h2::before {
+    content: ""; width: 3px; height: 13px; border-radius: 2px;
+    background: var(--cyan); box-shadow: 0 0 10px rgba(53, 224, 240, .7);
+  }
+  .card-change .card-head h2::before { background: var(--pink); box-shadow: 0 0 10px rgba(53, 224, 240, .6); }
+  .card-gift .card-head h2::before { background: var(--gold); box-shadow: 0 0 10px rgba(53, 224, 240, .55); }
+  .card-head .hint { margin-left: auto; }
+  .hint { font-size: 11px; color: var(--dim); letter-spacing: .02em; }
+  .dy-status { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 12px; color: var(--dim); }
+  .dy-status b { color: var(--text); font-family: var(--num); font-weight: 600; }
+  .hint.mt { margin-top: 8px; }
+  .mini-tabs { display: flex; gap: 4px; margin-left: 6px; }
+  .mini-tab {
+    height: 24px; padding: 0 10px; border-radius: 7px;
+    background: rgba(255, 255, 255, .04); border: 1px solid transparent;
+    color: var(--dim); font-family: inherit; font-size: 11px; cursor: pointer;
+    transition: color .12s, background .12s, border-color .12s;
+  }
+  .mini-tab:hover { color: var(--text-2); background: rgba(255, 255, 255, .07); }
+  .mini-tab.active {
+    color: var(--cyan); background: rgba(53, 224, 240, .12);
+    border-color: rgba(53, 224, 240, .38);
+  }
+
+  /* 事件流 */
+  .card-log { grid-area: log; }
+  .log { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 10px 10px; }
+  .log .item {
+    position: relative;
+    display: grid; grid-template-columns: 58px 26px minmax(0, 1fr) auto;
+    align-items: center; gap: 10px;
+    padding: 8px 8px 8px 10px; border-radius: 9px;
+    border-left: 2px solid transparent;
+    font-size: 12.5px;
+    transition: background .13s;
+  }
+  .log .item:hover { background: rgba(255, 255, 255, .04); }
+  .log .item .k {
+    justify-self: start;
+    font-family: var(--num); font-size: 9.5px; font-weight: 700; letter-spacing: .04em;
+    padding: 3px 6px; border-radius: 5px; text-transform: uppercase;
+    background: rgba(255, 255, 255, .08); color: var(--text-2);
+  }
+  .log .item .av {
+    width: 24px; height: 24px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #08121A;
+    background: linear-gradient(150deg, #9FB6C9, #6E8497);
+  }
+  .log .item .m {
+    min-width: 0; color: var(--text-2); line-height: 1.45; word-break: break-word;
+  }
+  .log .item .m b { color: var(--text); }
+  .log .item .t {
+    font-family: var(--num); font-size: 10.5px; color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .log .item.ok { border-left-color: rgba(53, 224, 240, .75); }
+  .log .item.ok .k { background: rgba(53, 224, 240, .16); color: #7DF0FA; }
+  .log .item.ok .av { background: linear-gradient(150deg, #58E7F4, #2CC3D4); }
+  .log .item.change { border-left-color: rgba(53, 224, 240, .75); }
+  .log .item.change .k { background: rgba(53, 224, 240, .18); color: #A9F1F8; }
+  .log .item.change .av { background: linear-gradient(150deg, #A79BFF, #7A66E8); }
+  .log .item.bad { border-left-color: rgba(255, 92, 106, .85); background: rgba(255, 92, 106, .05); }
+  .log .item.bad .k { background: rgba(255, 92, 106, .2); color: #FFAFB6; }
+  .log .item.bad .m { color: #FFC7CC; }
+  .log .item.sys { border-left-color: rgba(53, 224, 240, .6); }
+  .log .item.sys .k { background: rgba(53, 224, 240, .16); color: #A9F1F8; }
+  .log .item.sys .av { background: rgba(53, 224, 240, .14); color: #A9F1F8; }
+  .log .item.test { border-left-color: rgba(53, 224, 240, .7); }
+  .log .item.test .k { background: rgba(53, 224, 240, .18); color: #A9F1F8; }
+  .log .item.test .av { background: rgba(53, 224, 240, .14); color: #A9F1F8; }
+  .log .item.gift { border-left-color: rgba(53, 224, 240, .75); }
+  .log .item.gift .k { background: rgba(53, 224, 240, .18); color: #A9F1F8; }
+  .log .item.gift .av { background: rgba(53, 224, 240, .14); color: #A9F1F8; }
+  .empty { padding: 26px 12px; text-align: center; font-size: 11.5px; color: var(--muted); letter-spacing: .04em; }
+
+  /* 势力榜 */
+  .card-rank { grid-area: rank; min-height: 0; }
+  .rank-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 12px 10px; }
+  .rk {
+    display: grid; grid-template-columns: 18px 9px minmax(0, 1fr) auto;
+    align-items: center; gap: 9px;
+    padding: 7px 4px; border-radius: 8px; cursor: pointer;
+    transition: background .13s;
+  }
+  .rk:hover { background: rgba(255, 255, 255, .045); }
+  .rk .no {
+    font-family: var(--num); font-size: 11px; color: var(--muted);
+    text-align: center; font-variant-numeric: tabular-nums;
+  }
+  .rk:nth-child(1) .no { color: var(--gold); font-weight: 700; }
+  .rk .dotc { width: 9px; height: 9px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); }
+  .rk .nm {
+    display: flex; align-items: center; gap: 4px; min-width: 0;
+    font-size: 12.5px; color: var(--text);
+  }
+  .rk .nm .nmt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rk .num { font-family: var(--num); font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .rk .num em { font-style: normal; font-family: var(--num); font-size: 9.5px; color: var(--muted); margin-left: 6px; }
+  .rk .bar {
+    grid-column: 2 / 5; height: 4px; border-radius: 3px; margin: -2px 0 1px 0;
+    background: rgba(255, 255, 255, .06); overflow: hidden;
+  }
+  .rk .bar > i {
+    display: block; height: 100%; width: 0; border-radius: 3px;
+    background: var(--c, var(--cyan)); box-shadow: 0 0 10px var(--c, var(--cyan));
+    transition: width .5s cubic-bezier(.3, .9, .3, 1);
+  }
+
+  /* 表格（观众/盘面/变动） */
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  thead th {
+    position: sticky; top: 0; z-index: 1;
+    padding: 8px 10px; text-align: left; font-weight: 600; font-size: 10.5px;
+    letter-spacing: .06em; color: var(--dim);
+    background: #0C1019; border-bottom: 1px solid var(--line);
+  }
+  tbody td { padding: 7px 10px; color: var(--text-2); border-bottom: 1px solid rgba(255, 255, 255, .04); }
+  tbody tr:hover td { background: rgba(255, 255, 255, .03); }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.empty { text-align: center; color: var(--muted); }
+  .avatar {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 18px; height: 18px; margin-right: 7px; vertical-align: -4px;
+    border-radius: 6px; font-size: 10px; font-weight: 700; color: #061018;
+    background: linear-gradient(150deg, var(--cyan), #6BF0C8);
+  }
+  .scroll-y { overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+  .board-wrap { flex: 1 1 auto; min-height: 0; }
+  .bt-num { font-family: var(--num); font-variant-numeric: tabular-nums; color: var(--text); }
+  .bt-num.zero { color: var(--dim); }
+  .bt-dot {
+    display: inline-block; width: 7px; height: 7px; margin-right: 7px;
+    border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5);
+  }
+
+  /* 右栏 */
+  .col-right {
+    grid-area: right; min-height: 0;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .card-change { flex: 0 1 42%; min-height: 132px; }
+
+  /* 本次变动：单势力汇总 + 明细 */
+  .chg-hero {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 10px;
+    margin: 0 12px 8px; padding: 9px 10px;
+    border-radius: 11px;
+    background: linear-gradient(140deg, rgba(53, 224, 240, .12), rgba(53, 224, 240, .02) 62%, transparent);
+    border: 1px solid rgba(53, 224, 240, .2);
+  }
+  .chg-crest {
+    width: 34px; height: 34px; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 700;
+    border-radius: 9px;
+    background: rgba(53, 224, 240, .16);
+    color: #A9F1F8;
+    box-shadow: inset 0 0 0 1px rgba(53, 224, 240, .34);
+  }
+  .chg-main { min-width: 0; flex: 1 1 auto; }
+  .chg-name {
+    font-size: 14px; font-weight: 650; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chg-sub { margin-top: 2px; font-size: 10.5px; color: var(--dim); font-family: var(--num); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chg-delta {
+    flex: 0 0 auto; font-family: var(--num); font-size: 20px; font-weight: 700;
+    color: var(--green); letter-spacing: .01em; font-variant-numeric: tabular-nums;
+  }
+  .chg-delta.down { color: var(--red); }
+  .chg-grid {
+    flex: 0 0 auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px; margin: 0 12px 8px;
+  }
+  .chg-cell {
+    padding: 6px 8px; border-radius: 8px;
+    background: rgba(255, 255, 255, .035);
+    border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .chg-cell span { font-size: 9.5px; color: var(--dim); letter-spacing: .02em; white-space: nowrap; }
+  .chg-cell b {
+    font-family: var(--num); font-size: 14px; font-weight: 700; color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .chg-cell b.up { color: var(--green); }
+  .chg-cell b.down { color: var(--red); }
+  .chg-list-head {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+    margin: 0 12px; padding: 5px 0 4px;
+    border-top: 1px solid rgba(255, 255, 255, .06);
+    font-size: 10.5px; color: var(--dim); letter-spacing: .06em;
+  }
+  .chg-list-head i { font-style: normal; margin-left: auto; font-family: var(--num); font-size: 9.5px; color: var(--muted); }
+  .card-change .scroll-y table { font-size: 11px; }
+  .card-change .scroll-y thead th { padding: 6px 9px; font-size: 9.5px; }
+  .card-change .scroll-y tbody td { padding: 5px 9px; }
+  /* 同名势力区分小标 */
+  .rk .dup {
+    flex: 0 0 auto; margin-left: 2px; padding: 0 4px;
+    font-size: 8.5px; line-height: 15px; letter-spacing: 0;
+    color: var(--dim); border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 4px; white-space: nowrap;
+  }
+  /* 本次变动：范围切换 */
+  .seg { margin-left: auto; display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(255, 255, 255, .05); }
+  .seg button {
+    border: 0; cursor: pointer; padding: 3px 9px; border-radius: 5px;
+    font-size: 10.5px; color: var(--dim); background: transparent; letter-spacing: .02em;
+  }
+  .seg button.on { background: rgba(53, 224, 240, .18); color: #A9F1F8; box-shadow: inset 0 0 0 1px rgba(53, 224, 240, .35); }
+  .card-gift { flex: 1 1 auto; min-height: 0; }
+  .gift-table { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .gift-table table { font-size: 11.5px; }
+  .gift-table thead th { padding: 7px 9px; }
+  .gift-table tbody td { padding: 7px 9px; }
+  .gift-table .eff { color: var(--text); }
+  .gift-table .ico { color: var(--gold); font-family: var(--num); font-size: 10.5px; }
+
+  /* 直播时间轴 */
+  .card-time { grid-area: time; padding-bottom: 6px; }
+  .tl { position: relative; height: 78px; margin: 0 16px 4px; }
+  .tl svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tl-ticks { position: absolute; inset: 0; }
+  .tl-tick {
+    position: absolute; bottom: 2px; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    font-family: var(--num); font-size: 10px; color: var(--dim);
+  }
+  .tl-tick i {
+    width: 7px; height: 7px; border-radius: 50%; display: block;
+    background: #2A3648; box-shadow: 0 0 0 2px rgba(10, 14, 20, .9);
+  }
+  .tl-tick.on i { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+  .tl-now {
+    position: absolute; top: -2px; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding-left: 10px; border-left: 1px solid rgba(53, 224, 240, .6);
+    transition: left .9s linear;
+  }
+  .tl-now b { font-family: var(--num); font-size: 15px; color: var(--cyan); letter-spacing: .02em; }
+  .tl-now span { font-size: 9.5px; color: var(--dim); letter-spacing: .06em; white-space: nowrap; }
+
+  /* 底部状态条 */
+  .statusbar {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 26px;
+    margin-top: 10px; padding: 0 6px;
+    font-size: 11.5px; color: var(--dim);
+  }
+  .statusbar .sb { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .statusbar .sb b { font-family: var(--num); font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .statusbar .sb.gold b { color: var(--gold); }
+  .statusbar .sb.pink b { color: var(--pink); }
+  .statusbar .sb.cyan b { color: var(--cyan); }
+  .statusbar .sb .dot { box-shadow: 0 0 0 3px rgba(53, 224, 240, .12); }
+
+  /* ---------- 测试 / 设置页 ---------- */
+  .card-tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-tab {
+    height: 30px; padding: 0 14px; border-radius: 999px;
+    background: rgba(255, 255, 255, .045); border: 1px solid var(--line-2);
+    color: var(--text-2); font-family: inherit; font-size: 12px; cursor: pointer;
+    transition: color .12s, background .12s, border-color .12s, box-shadow .12s;
+  }
+  .card-tab:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
+  .card-tab.active {
+    color: var(--cyan); background: rgba(53, 224, 240, .12);
+    border-color: rgba(53, 224, 240, .42); box-shadow: 0 4px 16px rgba(53, 224, 240, .16);
+  }
+  .tab-cards { width: 100%; }
+  .tab-card { padding-bottom: 14px; }
+  .tab-card > * { margin-left: 14px; margin-right: 14px; }
+  .tab-card > .card-head { margin: 0; }
+  label { display: block; margin-bottom: 5px; font-size: 11px; color: var(--dim); letter-spacing: .04em; }
+  input, select, textarea {
+    width: 100%; height: 32px; padding: 0 11px;
+    background: rgba(8, 12, 18, .9); color: var(--text);
+    border: 1px solid var(--line-2); border-radius: 8px;
+    font-family: inherit; font-size: 12px; outline: none;
+    transition: border-color .13s, box-shadow .13s;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: rgba(53, 224, 240, .55);
+    box-shadow: 0 0 0 3px rgba(53, 224, 240, .12);
+  }
+  textarea { height: auto; min-height: 70px; padding: 9px 11px; line-height: 1.5; resize: vertical; }
+  select { cursor: pointer; }
+  .row { display: flex; gap: 12px; align-items: flex-end; }
+  .row .grow { flex: 1 1 auto; min-width: 0; }
+  .mt { margin-top: 12px; }
+  .sub-block {
+    margin-top: 14px; padding-top: 12px;
+    border-top: 1px dashed rgba(255, 255, 255, .1);
+  }
+  .sub-title { font-size: 12px; font-weight: 600; color: var(--text-2); letter-spacing: .04em; margin-bottom: 8px; }
+
+  /* 势力 chips（测试页用） */
+  .chips {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    align-content: start; gap: 7px; padding: 0 2px 4px;
+  }
+  .chip {
+    display: flex; align-items: center; gap: 6px;
+    padding: 7px 10px; border-radius: 9px;
+    font-size: 11.5px; color: var(--text-2); cursor: pointer;
+    background: rgba(255, 255, 255, .028);
+    border: 1px solid var(--line);
+    transition: background .13s, border-color .13s, color .13s, transform .13s;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chip:hover {
+    color: var(--text); border-color: rgba(53, 224, 240, .38);
+    background: rgba(53, 224, 240, .09); transform: translateY(-1px);
+  }
+  /* 动作按钮：文案完整换行，不截断 */
+  .chips .chip {
+    white-space: normal; align-items: center;
+    line-height: 1.35; min-height: 32px; text-align: left;
+    padding: 6px 10px;
+  }
+  .chip .n {
+    margin-left: auto; flex: 0 0 auto;
+    font-family: var(--num); font-size: 10px; color: var(--muted);
+    padding: 0 5px; border-radius: 5px; background: rgba(255, 255, 255, .05);
+  }
+
+  /* 解说气泡 */
+  .narrator-bubble {
+    position: fixed; left: 100px; bottom: 22px; z-index: 40;
+    width: 340px; padding: 11px 13px;
+    background: rgba(10, 15, 22, .94);
+    border: 1px solid rgba(53, 224, 240, .22); border-left: 3px solid var(--cyan);
+    border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, .5);
+    backdrop-filter: blur(8px);
+  }
+  .nb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .nb-avatar {
+    width: 20px; height: 20px; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; color: #061018;
+    background: linear-gradient(150deg, var(--cyan), #6BF0C8);
+  }
+  .nb-title { font-size: 11.5px; font-weight: 600; color: var(--cyan); letter-spacing: .04em; }
+  .nb-time { margin-left: auto; font-family: var(--num); font-size: 10px; color: var(--muted); }
+  .nb-text { font-size: 12.5px; line-height: 1.55; color: var(--text-2); }
+  .narrator-bubble[data-tone="alarm"] { border-left-color: var(--red); border-color: rgba(255, 92, 106, .28); }
+  .narrator-bubble[data-tone="alarm"] .nb-title { color: var(--red); }
+  .narrator-bubble[data-tone="epic"] { border-left-color: var(--gold); border-color: rgba(53, 224, 240, .3); }
+  .narrator-bubble[data-tone="epic"] .nb-title { color: var(--gold); }
+
+  /* ============================================================
+     白天主题：同一套结构，换成浅底深字
+     只覆盖颜色，不动布局；切到白天不会跳版
+     ============================================================ */
+  html[data-theme="light"] {
+    --bg: #E9EFF7;
+    --panel: #FFFFFF;
+    --panel-2: #F4F7FB;
+    --line: rgba(16, 32, 52, .10);
+    --line-2: rgba(16, 32, 52, .17);
+    --text: #121A24;
+    --text-2: #3C4A5B;
+    --dim: #64748A;
+    --muted: #8B99AC;
+    --cyan: #0B8FA1;
+    --gold: #0B8FA1;
+    --pink: #0B8FA1;
+    --green: #0B8FA1;
+    --violet: #0B8FA1;
+    --orange: #0B8FA1;
+    --red: #CC3244;
+  }
+  html[data-theme="light"] body::before {
+    background:
+      radial-gradient(900px 520px at 8% -10%, rgba(11, 143, 161, .12), transparent 62%),
+      radial-gradient(760px 460px at 92% 4%, rgba(11, 143, 161, .08), transparent 60%);
+  }
+  html[data-theme="light"] body::after {
+    opacity: .8;
+    background-image:
+      linear-gradient(rgba(16, 32, 52, .035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(16, 32, 52, .035) 1px, transparent 1px);
+  }
+  html[data-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(16, 32, 52, .16); }
+  html[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(16, 32, 52, .26); }
+  html[data-theme="light"] .rail { background: linear-gradient(180deg, #FFFFFF, #F7F9FC 60%, #EEF2F8); }
+  html[data-theme="light"] .nav-item:hover { background: rgba(16, 32, 52, .05); }
+  html[data-theme="light"] .nav-item.active { background: linear-gradient(90deg, rgba(11, 143, 161, .14), transparent); }
+  html[data-theme="light"] .topbar { border-bottom-color: var(--line); }
+  html[data-theme="light"] .btn { background: rgba(16, 32, 52, .045); }
+  html[data-theme="light"] .btn:hover { background: rgba(16, 32, 52, .09); border-color: rgba(16, 32, 52, .24); }
+  html[data-theme="light"] .btn.primary {
+    color: #04222A;
+    background: linear-gradient(160deg, #59E7F3, #21C3D4);
+    box-shadow: 0 6px 16px rgba(11, 143, 161, .22);
+  }
+  html[data-theme="light"] .win-controls button:hover { background: rgba(16, 32, 52, .08); }
+  html[data-theme="light"] .offline {
+    background: var(--glass-fill);
+    border-color: var(--glass-edge);
+  }
+  html[data-theme="light"] .offline-text b { color: #A6202F; }
+  html[data-theme="light"] .hero {
+    border-color: rgba(11, 143, 161, .22);
+    background:
+      radial-gradient(420px 120px at 0% 50%, rgba(11, 143, 161, .12), transparent 70%),
+      linear-gradient(120deg, rgba(255, 255, 255, .78), rgba(255, 255, 255, .52) 46%, rgba(240, 250, 252, .62));
+    box-shadow: 0 10px 26px rgba(20, 40, 66, .10);
+  }
+  html[data-theme="light"] .hero-conn { color: #0A6B78; }
+  html[data-theme="light"] .hero-ava { color: #FFFFFF; }
+  html[data-theme="light"] .stat { background: var(--glass-fill); box-shadow: 0 1px 2px rgba(16, 40, 64, .05); }
+  html[data-theme="light"] .card {
+    background: var(--glass-fill);
+    box-shadow: 0 10px 26px rgba(20, 40, 66, .09), inset 0 1px 0 rgba(255, 255, 255, .9);
+  }
+  html[data-theme="light"] thead th { background: #F2F6FA; }
+  html[data-theme="light"] tbody td { border-bottom-color: rgba(16, 32, 52, .06); }
+  html[data-theme="light"] tbody tr:hover td { background: rgba(16, 32, 52, .03); }
+  html[data-theme="light"] .log .item:hover { background: rgba(16, 32, 52, .04); }
+  html[data-theme="light"] .log .item .k { background: rgba(16, 32, 52, .07); color: var(--text-2); }
+  html[data-theme="light"] .log .item.ok { border-left-color: rgba(11, 143, 161, .7); }
+  html[data-theme="light"] .log .item.ok .k { background: rgba(11, 143, 161, .12); color: #0A6B78; }
+  html[data-theme="light"] .log .item.change { border-left-color: rgba(11, 143, 161, .7); }
+  html[data-theme="light"] .log .item.change .k { background: rgba(11, 143, 161, .12); color: #0A6B78; }
+  html[data-theme="light"] .log .item.bad { border-left-color: rgba(204, 50, 68, .8); background: rgba(204, 50, 68, .05); }
+  html[data-theme="light"] .log .item.bad .k { background: rgba(204, 50, 68, .12); color: #A6202F; }
+  html[data-theme="light"] .log .item.bad .m { color: #8E1B27; }
+  html[data-theme="light"] .log .item.sys { border-left-color: rgba(16, 40, 64, .28); }
+  html[data-theme="light"] .log .item.sys .k { background: rgba(16, 40, 64, .07); color: #4C5C6E; }
+  html[data-theme="light"] .log .item.test { border-left-color: rgba(11, 143, 161, .42); }
+  html[data-theme="light"] .log .item.test .k { background: rgba(11, 143, 161, .10); color: #0A6B78; }
+  html[data-theme="light"] .log .item.gift { border-left-color: rgba(11, 143, 161, .7); }
+  html[data-theme="light"] .log .item.gift .k { background: rgba(11, 143, 161, .12); color: #0A6B78; }
+  html[data-theme="light"] .mini-tab { background: rgba(16, 32, 52, .05); }
+  html[data-theme="light"] .mini-tab:hover { background: rgba(16, 32, 52, .09); }
+  html[data-theme="light"] .mini-tab.active {
+    background: rgba(11, 143, 161, .12); border-color: rgba(11, 143, 161, .34);
+  }
+  html[data-theme="light"] .card-tab { background: rgba(16, 32, 52, .05); }
+  html[data-theme="light"] .card-tab:hover { background: rgba(16, 32, 52, .09); }
+  html[data-theme="light"] .card-tab.active {
+    background: rgba(11, 143, 161, .12); border-color: rgba(11, 143, 161, .38);
+    box-shadow: 0 4px 14px rgba(11, 143, 161, .12);
+  }
+  html[data-theme="light"] input, html[data-theme="light"] select, html[data-theme="light"] textarea {
+    background: #FBFCFE;
+  }
+  html[data-theme="light"] input:focus, html[data-theme="light"] select:focus, html[data-theme="light"] textarea:focus {
+    border-color: rgba(11, 143, 161, .55); box-shadow: 0 0 0 3px rgba(11, 143, 161, .12);
+  }
+  html[data-theme="light"] .sub-block { border-top-color: rgba(16, 32, 52, .12); }
+  html[data-theme="light"] .chip { background: rgba(16, 32, 52, .045); }
+  html[data-theme="light"] .chip:hover { background: rgba(11, 143, 161, .1); }
+  html[data-theme="light"] .chip .n { background: rgba(16, 32, 52, .06); }
+  html[data-theme="light"] .seg { background: rgba(16, 32, 52, .05); }
+  html[data-theme="light"] .seg button.on {
+    background: rgba(11, 143, 161, .14); color: #0A6B78;
+    box-shadow: inset 0 0 0 1px rgba(11, 143, 161, .3);
+  }
+  html[data-theme="light"] .chg-hero {
+    background: linear-gradient(140deg, rgba(11, 143, 161, .10), rgba(11, 143, 161, .02) 62%, transparent);
+    border-color: rgba(11, 143, 161, .2);
+  }
+  html[data-theme="light"] .rk .dup { border-color: rgba(16, 32, 52, .16); }
+  html[data-theme="light"] .tl-tick i { background: #C7D3E1; box-shadow: 0 0 0 2px #FFFFFF; }
+  html[data-theme="light"] .tl-now { border-left-color: rgba(11, 143, 161, .55); }
+  html[data-theme="light"] #tlGrad stop { stop-color: #0B8FA1; }
+  html[data-theme="light"] #tlGrad stop:last-child { stop-color: #0B8FA1; }
+  html[data-theme="light"] #tlFill stop { stop-color: #0B8FA1; }
+  html[data-theme="light"] .narrator-bubble {
+    background: rgba(255, 255, 255, .97);
+    border-color: rgba(11, 143, 161, .26);
+    box-shadow: 0 16px 36px rgba(20, 34, 52, .16);
+  }
+  html[data-theme="light"] .nb-avatar { color: #FFFFFF; }
+
+  /* ---------- 视觉打磨：宽度收紧 + 细节统一 ---------- */
+  .content { padding: 16px 22px 12px; }
+  .dash { width: 100%; max-width: 1460px; margin: 0 auto; gap: 12px; }
+  .statusbar {
+    width: 100%; max-width: 1460px; margin: 12px auto 0;
+    padding: 9px 8px 0; border-top: 1px solid var(--line); gap: 22px;
+    flex-wrap: wrap; row-gap: 6px;
+  }
+  .scroller > * { max-width: 1000px; }
+
+  .topbar { padding: 0 18px 0 24px; gap: 14px; }
+  .top-actions { gap: 7px; }
+  .btn { height: 31px; border-radius: 10px; }
+  .btn:active { transform: translateY(1px); }
+
+  .card { border-radius: 15px; transition: box-shadow .2s, border-color .2s; }
+  .card:hover {
+    border-color: rgba(160, 190, 230, .16);
+    box-shadow: 0 16px 36px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .035);
+  }
+  .card-head { padding: 12px 15px 10px; }
+  .card-head h2 { font-size: 13px; letter-spacing: .05em; }
+
+  .mini-tab { height: 26px; padding: 0 11px; border-radius: 8px; font-size: 11.5px; }
+  .log .item { padding: 7px 8px 7px 10px; }
+  .rk { border-radius: 9px; }
+
+  /* 表单按钮不要拉成一整条，统一起到左边、定宽 */
+  .btn.full { width: auto; min-width: 176px; align-self: flex-start; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(120, 150, 185, .2); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(120, 150, 185, .36); }
+
+  /* 白天主题：选中态加实心，避免白底看不出来 */
+  html[data-theme="light"] .mini-tab.active,
+  html[data-theme="light"] .card-tab.active {
+    color: #FFFFFF; background: #0B8FA1; border-color: #0B8FA1;
+    box-shadow: 0 4px 14px rgba(11, 143, 161, .2);
+  }
+  html[data-theme="light"] .seg button.on {
+    color: #FFFFFF; background: #0B8FA1; box-shadow: inset 0 0 0 1px #0B8FA1;
+  }
+  html[data-theme="light"] .card:hover {
+    border-color: rgba(16, 32, 52, .14);
+    box-shadow: 0 16px 34px rgba(20, 34, 52, .1);
+  }
+
+  @media (max-width: 1300px) {
+    .content { padding: 14px 16px 10px; }
+    .top-actions .btn { padding: 0 10px; font-size: 11.5px; }
+  }
+
+  @media (max-width: 1240px) {
+    .dash { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "hero hero" "log rank" "right right" "time time"; }
+    .col-right { grid-area: right; flex-direction: row; gap: 12px; }
+    .card-change, .card-gift { flex: 1 1 0; }
+  }
+  @media (max-width: 1040px) {
+    .dash { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hero" "log" "rank" "right" "time"; }
+    .col-right { grid-area: right; flex-direction: column; }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hero { flex-wrap: wrap; }
+  }
+
+  /* ================= 玻璃材质层（整站统一） ================= */
+  :root{
+    --glass-blur: 20px;
+    --glass-sat: 122%;
+    --glass-fill: rgba(15, 20, 27, .54);
+    --glass-edge: rgba(255, 255, 255, .14);
+    --glass-hi: rgba(255, 255, 255, .12);
+    --glass-shadow: 0 4px 10px rgba(0, 0, 0, .34), 0 22px 48px rgba(0, 0, 0, .28);
+    --glass-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.05'/></svg>");
+  }
+  /* 底色：留住彩光，玻璃才有东西可折射 */
+  body::before{
+    background:
+      radial-gradient(760px 620px at 6% 6%, rgba(53, 224, 240, .26), transparent 66%),
+      radial-gradient(700px 580px at 90% 0%, rgba(120, 140, 255, .13), transparent 68%),
+      radial-gradient(880px 720px at 54% 102%, rgba(53, 224, 240, .07), transparent 72%),
+      radial-gradient(680px 600px at 82% 58%, rgba(96, 170, 255, .10), transparent 70%);
+    filter: blur(16px);
+  }
+  /* 主材质 */
+  .card, .hero, .stat, .chg-hero, .narrator-bubble{
+    background-image: var(--glass-grain), linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .012));
+    background-color: var(--glass-fill);
+    background-size: 160px 160px, auto;
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+    border: 1px solid var(--glass-edge);
+    border-radius: 15px;
+    box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-hi);
+  }
+  .card:hover{ border-color: rgba(255, 255, 255, .22); }
+  .rail{
+    background-image: var(--glass-grain), linear-gradient(180deg, rgba(255, 255, 255, .04), rgba(255, 255, 255, .012));
+    background-color: rgba(14, 19, 26, .55);
+    background-size: 160px 160px, auto;
+    border-right: 1px solid var(--glass-edge);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  }
+  .topbar{
+    background: linear-gradient(180deg, rgba(16, 21, 29, .72), rgba(14, 19, 26, .46));
+    border-bottom: 1px solid var(--glass-edge);
+    -webkit-backdrop-filter: blur(18px) saturate(var(--glass-sat));
+    backdrop-filter: blur(18px) saturate(var(--glass-sat));
+  }
+  .statusbar{
+    background: rgba(18, 23, 31, .55);
+    border: 1px solid var(--glass-edge);
+    border-radius: 12px;
+    -webkit-backdrop-filter: blur(18px) saturate(var(--glass-sat));
+    backdrop-filter: blur(18px) saturate(var(--glass-sat));
+  }
+  .btn, .mini-tab, .card-tab{
+    background: rgba(255, 255, 255, .05);
+    border: 1px solid var(--glass-edge);
+    box-shadow: none;
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+  .btn:hover, .mini-tab:hover, .card-tab:hover{ background: rgba(255, 255, 255, .09); border-color: rgba(255, 255, 255, .22); }
+  .log .item{ background: rgba(255, 255, 255, .022); border-radius: 10px; }
+  thead th{ background: rgba(255, 255, 255, .03); }
+  input, select, textarea{
+    background: rgba(255, 255, 255, .04);
+    border: 1px solid var(--glass-edge);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .25);
+  }
+  /* 白天：白霜玻璃 */
+  html[data-theme="light"]{
+    --glass-fill: rgba(255, 255, 255, .54);
+    --glass-edge: rgba(16, 40, 64, .12);
+    --glass-hi: rgba(255, 255, 255, .95);
+    --glass-shadow: 0 2px 6px rgba(20, 40, 66, .05), 0 18px 38px rgba(20, 40, 66, .10);
+  }
+  html[data-theme="light"] body::before{
+    background:
+      radial-gradient(760px 620px at 6% 6%, rgba(11, 143, 161, .26), transparent 66%),
+      radial-gradient(700px 580px at 90% 0%, rgba(90, 140, 235, .18), transparent 68%),
+      radial-gradient(880px 720px at 54% 102%, rgba(11, 143, 161, .16), transparent 72%);
+    filter: blur(16px);
+  }
+  html[data-theme="light"] .card,
+  html[data-theme="light"] .hero,
+  html[data-theme="light"] .stat,
+  html[data-theme="light"] .chg-hero,
+  html[data-theme="light"] .narrator-bubble{
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, .78), rgba(255, 255, 255, .46));
+    background-color: var(--glass-fill);
+  }
+  html[data-theme="light"] .rail{ background-image: linear-gradient(180deg, rgba(255, 255, 255, .82), rgba(255, 255, 255, .58)); background-color: rgba(255, 255, 255, .62); }
+  html[data-theme="light"] .topbar{ background: rgba(255, 255, 255, .64); }
+  html[data-theme="light"] .statusbar{ background: rgba(255, 255, 255, .6); }
+  html[data-theme="light"] .btn,
+  html[data-theme="light"] .mini-tab,
+  html[data-theme="light"] .card-tab{ background: rgba(255, 255, 255, .62); }
+  html[data-theme="light"] .log .item{ background: rgba(16, 32, 52, .02); }
+  html[data-theme="light"] thead th{ background: rgba(16, 32, 52, .03); }</style>
+<script>
+  // 先定主题再渲染，避免白底闪一下黑
+  try { document.documentElement.dataset.theme = (localStorage.getItem('fms-theme') === 'light') ? 'light' : 'dark'; }
+  catch (e) { document.documentElement.dataset.theme = 'dark'; }
+</script>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand"><img src="icon.png" alt="FMS" /><span class="brand-name">FMS 互动台</span><span class="brand-sub">Aether Live Console</span></div>
+    <nav>
+      <button class="nav-item active" data-tab="data" title="数据">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>
+        <span>数据</span>
+      </button>
+      <button class="nav-item" data-tab="test" title="测试">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg>
+        <span>测试</span>
+      </button>
+      <button class="nav-item" data-tab="settings" title="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+        <span>设置</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <button class="theme-btn" id="themeToggle" title="切换白天 / 黑夜"><span class="ic">☀</span></button>
+      <div class="status-block">
+        <div class="status-row"><span id="dot" class="dot"></span><span id="connText">连接中…</span></div>
+        <div class="status-row muted"><span id="liveTime">00:00:00</span><span class="sep">·</span>礼 <b id="liveGifts">0</b></div>
+      </div>
+      <div class="version" id="appVersion">v0.4.0</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="page-title">
+        <h1 id="pageTitle">数据总览</h1>
+        <p id="pageSub">观众、势力与本次直播变动</p>
+      </div>
+      <span class="spacer"></span>
+      <div class="top-actions">
+                <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('overlay_open')">互动面板</a>
+        <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('board_open')">势力盘</a>
+        <a class="btn" href="#" onclick="event.preventDefault(); tauriInvoke('gifts_open')">玩法与礼物</a>
+        <button class="btn" id="viewWorld" title="镜头拉回整张地图（手动推镜头之后用）">看全图</button>
+        <button class="btn" id="reconnect">重连游戏</button>
+        <div class="win-controls">
+          <button id="winMin" title="最小化">—</button>
+          <button id="winMax" title="最大化">□</button>
+          <button id="winClose" class="close" title="关闭">✕</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="offline" class="offline hidden">
+      <div class="offline-text"><b>游戏未连接</b><span id="offlineReason">互动需要游戏以调试模式运行。</span></div>
+      <button class="btn primary" id="launchGame">启动游戏</button>
+      <button class="btn" id="restartGame">重启游戏</button>
+    </div>
+
+    <main class="content">
+      <!-- 数据 -->
+      <section class="panel-view" data-panel="data">
+        <div class="dash">
+          <!-- 顶部状态条：连接 + 领跑势力 + 四个 KPI -->
+          <section class="hero">
+            <div class="hero-left">
+              <span class="live-dot" id="heroDot"></span>
+              <span class="hero-conn">已连接游戏</span>
+              <div class="hero-ava" id="heroAva">—</div>
+              <div class="hero-meta">
+                <div class="hero-name" id="heroName">等待世界数据</div>
+                <div class="hero-sub" id="heroSub">— 省 · 领跑势力</div>
+              </div>
+              <div class="hero-badges"><i></i><i></i><i></i></div>
+            </div>
+            <div class="stats">
+              <div class="stat">
+                <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+                <div><div class="k">观众</div><div class="v" id="statViewers">0</div><div class="stat-note" id="statViewersNote">在场观众</div></div>
+              </div>
+              <div class="stat">
+                <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h10l-1.6 3.2L15 10H5"/></svg></span>
+                <div><div class="k">覆盖势力</div><div class="v" id="statNations">0</div><div class="stat-note">有观众的势力</div></div>
+              </div>
+              <div class="stat">
+                <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 5.6a5.5 5.5 0 0 0-7.8 0L12 6.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 22l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"/></svg></span>
+                <div><div class="k">点赞</div><div class="v" id="statLikes">0</div><div class="stat-note">本场累计</div></div>
+              </div>
+              <div class="stat">
+                <span class="stat-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+                <div><div class="k">待执行</div><div class="v" id="statQueue">0</div><div class="stat-note">队列排队中</div></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 事件流（左大卡） -->
+          <section class="card card-log">
+            <div class="card-head">
+              <h2>事件流</h2>
+              <span class="mini-tabs">
+                <button class="mini-tab active" data-log-tab="all">全部</button>
+                <button class="mini-tab" data-log-tab="change">变动</button>
+                <button class="mini-tab" data-log-tab="gift">礼物</button>
+              </span>
+              <span class="hint">实时</span>
+            </div>
+            <div id="log" class="log"></div>
+          </section>
+
+          <!-- 势力榜 -->
+          <section class="card card-rank">
+            <div class="card-head">
+              <h2>势力榜</h2>
+              <span class="mini-tabs">
+                <button class="mini-tab active" data-rank-tab="rank">按省份</button>
+                <button class="mini-tab" data-rank-tab="members">观众</button>
+                <button class="mini-tab" data-rank-tab="board">盘面</button>
+              </span>
+              <span id="nationCount" class="hint"></span>
+            </div>
+            <div id="nations" class="rank-list"></div>
+            <div id="membersWrap" class="scroll-y hidden">
+              <table>
+                <thead><tr><th>观众 ID</th><th>昵称</th><th>势力</th></tr></thead>
+                <tbody id="members"><tr><td colspan="3" class="empty">暂无</td></tr></tbody>
+              </table>
+              <div class="hint" style="padding:8px 12px" id="memberCount"></div>
+            </div>
+            <div id="boardWrap" class="scroll-y board-wrap hidden">
+              <table>
+                <thead><tr><th>势力</th><th>省份</th><th>人口</th><th>国库</th><th>军力</th></tr></thead>
+                <tbody id="boardRows"><tr><td colspan="5" class="empty">等待游戏连接…</td></tr></tbody>
+              </table>
+            </div>
+            <div class="hint" id="boardHint" style="padding:0 14px 10px">点名字加入该势力 · 点一行推镜头</div>
+          </section>
+
+          <!-- 右栏 -->
+          <div class="col-right">
+            <section class="card card-change">
+              <div class="card-head"><h2>本次变动</h2><span id="changeCount" class="hint" style="display:none"></span>
+                <div class="seg" id="chgScope">
+                  <button type="button" data-scope="live" class="on">互动</button>
+                  <button type="button" data-scope="all">全图</button>
+                </div>
+              </div>
+
+              <div class="chg-hero">
+                <div class="chg-crest" id="chgCrest">—</div>
+                <div class="chg-main">
+                  <div class="chg-name" id="chgName">等待世界数据</div>
+                  <div class="chg-sub" id="chgSub">自开播起统计</div>
+                </div>
+                <div class="chg-delta" id="chgDelta">+0</div>
+              </div>
+
+              <div class="chg-grid">
+                <div class="chg-cell"><span>新增省份</span><b id="chgGain" class="up">0</b></div>
+                <div class="chg-cell"><span>失去省份</span><b id="chgLoss" class="down">0</b></div>
+                <div class="chg-cell"><span>净增省份</span><b id="chgNet">0</b></div>
+                <div class="chg-cell"><span id="chgNationsLabel">涉及势力</span><b id="chgNations">0</b></div>
+              </div>
+
+              <div class="chg-list-head"><span>明细</span><i id="chgListHint">最近 40 条</i></div>
+              <div class="scroll-y">
+                <table>
+                  <thead><tr><th>时间</th><th>观众</th><th>势力</th><th>变动</th></tr></thead>
+                  <tbody id="changeRows"><tr><td colspan="4" class="empty">暂无</td></tr></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="card card-gift">
+              <div class="card-head"><h2>礼物规则</h2><span class="hint">按主播设置为准</span></div>
+              <div class="gift-table">
+                <table>
+                  <thead><tr><th>礼物</th><th>图标</th><th>触发效果</th></tr></thead>
+                  <tbody id="ruleRows"><tr><td colspan="3" class="empty">暂无配置</td></tr></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- 直播时间轴 -->
+          <section class="card card-time">
+            <div class="card-head"><h2>直播时间轴</h2><span class="hint" id="tlHint">未开播</span></div>
+            <div class="tl">
+              <svg viewBox="0 0 1000 96" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="tlGrad" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#35E0F0" stop-opacity=".12"/>
+                    <stop offset="35%" stop-color="#35E0F0" stop-opacity=".55"/>
+                    <stop offset="100%" stop-color="#35E0F0" stop-opacity=".55"/>
+                  </linearGradient>
+                  <linearGradient id="tlFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#35E0F0" stop-opacity=".08"/>
+                    <stop offset="100%" stop-color="#35E0F0" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <path d="M0,74 C120,70 180,44 300,42 C400,40 460,26 560,28 C660,30 720,50 820,48 C900,46 950,38 1000,34 L1000,96 L0,96 Z" fill="url(#tlFill)"/>
+                <path d="M0,74 C120,70 180,44 300,42 C400,40 460,26 560,28 C660,30 720,50 820,48 C900,46 950,38 1000,34" fill="none" stroke="url(#tlGrad)" stroke-width="2.4" stroke-linecap="round"/>
+              </svg>
+              <div class="tl-ticks" id="tlTicks"></div>
+              <div class="tl-now" id="tlNow" style="left:0"><b id="tlNowText">00:00</b><span>当前进行中</span></div>
+            </div>
+          </section>
+        </div>
+
+        <div class="statusbar">
+          <span class="sb"><span class="dot" id="sbDot"></span>直播状态 <b id="sbStatus">未开播</b></span>
+          <span class="sb">观众人数 <b id="sbViewers">0</b></span>
+          <span class="sb pink">本场点赞 <b id="sbLikes">0</b></span>
+          <span class="sb cyan">事件 <b id="sbEvents">0</b></span>
+          <span class="sb gold">覆盖势力 <b id="sbNations">0</b></span>
+        </div>
+      </section>
+
+      <!-- 测试 -->
+      <section class="panel-view hidden" data-panel="test">
+        <div class="scroller">
+        <div class="card-tabs" data-card-tabs>
+          <button class="card-tab active" data-card-tab="gift">模拟礼物</button>
+          <button class="card-tab" data-card-tab="comment">模拟弹幕</button>
+          <button class="card-tab" data-card-tab="like">模拟点赞</button>
+          <button class="card-tab" data-card-tab="map">地图</button>
+          <button class="card-tab" data-card-tab="vote">开战公投</button>
+        </div>
+        <div class="tab-cards">
+        <div class="card tab-card" data-card-panel="gift">
+          <div class="card-head"><h2>模拟礼物</h2></div>
+          <div class="row mt">
+            <div class="grow">
+              <label>观众 ID</label>
+              <input id="giftUser" value="u001" />
+            </div>
+            <div class="grow">
+              <label>昵称</label>
+              <input id="giftName" value="测试观众" />
+            </div>
+          </div>
+          <label class="mt">礼物</label>
+          <select id="giftSelect"></select>
+          <button class="btn primary full mt" id="sendGift">送出礼物</button>
+          <div class="hint mt">未加入势力的观众送礼会被忽略</div>
+
+          <div class="sub-block">
+            <div class="sub-title">直接触发动作（免礼物）</div>
+            <div id="testActions" class="chips" style="max-height:220px"></div>
+            <div class="hint mt" id="testActionResult">先用上方发送「加入 势力名」，再点动作</div>
+          </div>
+        </div>
+
+        <div class="card tab-card hidden" data-card-panel="comment">
+            <div class="card-head"><h2>模拟弹幕</h2></div>
+            <div class="row mt">
+              <div class="grow">
+                <label>观众 ID</label>
+                <input id="commentUser" value="u001" />
+              </div>
+              <div class="grow">
+                <label>昵称</label>
+                <input id="commentName" value="测试观众" />
+              </div>
+            </div>
+            <label class="mt">弹幕内容</label>
+            <input id="commentText" placeholder="加入 魏国" />
+            <button class="btn primary full mt" id="sendComment">发送弹幕</button>
+            <div class="hint mt">发「加入 势力名」即可加入已有势力</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="like">
+            <div class="card-head"><h2>模拟点赞</h2><span id="likeTotal" class="hint"></span></div>
+            <div class="row mt">
+              <div class="grow">
+                <label>观众 ID</label>
+                <input id="likeUser" value="u001" />
+              </div>
+              <div style="width:88px">
+                <label>数量</label>
+                <input id="likeCount" type="number" min="1" value="1" />
+              </div>
+              <button class="btn" id="sendLike">点赞</button>
+            </div>
+            <div class="hint mt">每个观众每累计 <b id="likeHintCount">100</b> 赞，给自己所在势力 +1 军队（同一观众冷却内最多 1 次）</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="map">
+            <div class="card-head"><h2>地图</h2><span class="hint">本机存档</span></div>
+            <label>选择存档</label>
+            <div class="row">
+              <div class="grow">
+                <select id="mapSelect"><option value="">请先连接游戏…</option></select>
+              </div>
+              <button class="btn" id="mapRefresh">刷新</button>
+            </div>
+            <button class="btn primary full mt" id="mapLoad">加载选中存档</button>
+            <div id="mapResult" class="hint mt"></div>
+            <div class="hint mt">加载后会清空当前观众归属，观众需重新发送「加入 势力名」。</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="vote">
+            <div class="card-head"><h2>开战公投</h2><span class="hint" id="votePhase">未开票</span></div>
+            <div class="row mt">
+              <div class="grow">
+                <label>时长（秒）</label>
+                <input id="voteSeconds" type="number" value="60" min="15" max="600" />
+              </div>
+              <div class="grow">
+                <label>选项数</label>
+                <input id="voteLimit" type="number" value="6" min="2" max="10" />
+              </div>
+            </div>
+            <div class="row mt">
+              <button class="btn primary grow" id="voteOpen">开票</button>
+              <button class="btn grow" id="voteCloseApply">结算并宣战</button>
+              <button class="btn grow" id="voteCloseOnly">只公布</button>
+              <button class="btn grow" id="voteCancel">取消</button>
+            </div>
+            <div class="hint mt">
+              由当前第一名（霸主）下手；观众发「投 序号」或「投 势力名」，一人一票，先投为准。
+            </div>
+            <div id="voteTally" class="vote-tally mt"><div class="empty">没有进行中的投票</div></div>
+          </div>
+        </div>
+        </div>
+      </section>
+
+      <!-- 设置 -->
+      <section class="panel-view hidden" data-panel="settings">
+        <div class="scroller">
+        <div class="card-tabs" data-card-tabs>
+          <button class="card-tab active" data-card-tab="giftRule">设置礼物</button>
+          <button class="card-tab" data-card-tab="narrator">AI 解说</button>
+          <button class="card-tab" data-card-tab="douyin">抖音直播间</button>
+          <button class="card-tab" data-card-tab="likeReward">点赞奖励</button>
+          <button class="card-tab" data-card-tab="shell">桌面与启动</button>
+        </div>
+        <div class="tab-cards">
+        <div class="card tab-card" data-card-panel="giftRule">
+          <div class="card-head"><h2>设置礼物</h2></div>
+          <div class="scroll-y" style="max-height:210px">
+            <table>
+              <thead><tr><th>礼物 ID</th><th>触发动作</th><th></th></tr></thead>
+              <tbody id="giftRuleRows"><tr><td colspan="3" class="empty">暂无配置</td></tr></tbody>
+            </table>
+          </div>
+          <div class="sub-block">
+            <div class="sub-title">添加 / 修改映射</div>
+            <label>礼物名称或数字 ID</label>
+            <input id="newGiftId" placeholder="如 小心心，或数字 ID 673" />
+            <label class="mt">触发动作</label>
+            <select id="newGiftAction"></select>
+            <div class="hint mt" id="giftActionHint"></div>
+            <button class="btn primary full mt" id="addGiftRule">保存映射</button>
+            <div class="hint mt" id="seenGifts">同 ID 会覆盖原映射</div>
+          </div>
+          <div class="hint mt">设置方法：先连上直播间并让观众送一个礼物，上面会出现「出现但未配置」的礼物，点一下自动填入，再选动作保存即可。测试页的 mock.gift.* 只用于模拟。</div>
+        </div>
+
+          <div class="card tab-card hidden" data-card-panel="narrator">
+            <div class="card-head"><h2>AI 解说</h2><span id="narratorState" class="hint">已关闭</span></div>
+            <label style="display:flex;align-items:center;gap:8px">
+              <input id="narratorEnabled" type="checkbox" style="width:auto" /> 开启解说（定时播报局势与重要事件）
+            </label>
+            <label class="mt" style="display:flex;align-items:center;gap:8px">
+              <input id="narratorVoice" type="checkbox" style="width:auto" /> 语音播报（把解说念出来）
+            </label>
+            <div class="row mt">
+              <div class="grow">
+                <label>音量</label>
+                <input id="narratorVolume" type="number" min="0" max="1" step="0.05" value="0.8" />
+              </div>
+              <div class="grow">
+                <label>快讯间隔（秒）</label>
+                <input id="narratorGap" type="number" min="1" max="120" value="8" />
+              </div>
+            </div>
+            <div class="row mt">
+              <div class="grow">
+                <label>宏观间隔（秒，0 关闭）</label>
+                <input id="narratorMacro" type="number" min="0" max="3600" value="180" />
+              </div>
+              <div class="grow">
+                <label>语速</label>
+                <input id="narratorSpeed" type="number" min="0.5" max="2" step="0.05" value="1" />
+              </div>
+            </div>
+
+            <label class="mt">播报密度</label>
+            <select id="narratorLevel">
+              <option value="important">重要 · 宣战、灭国、同盟、内乱（推荐）</option>
+              <option value="major">只看大局 · 只念宣战、灭国、国都陷落</option>
+              <option value="all">全部 · 连贸易协定都念，信息量大但啰嗦</option>
+            </select>
+            <div class="hint mt">震撼级事件（宣战、灭国）会插到队头，不等满间隔就开口；同类事件连刷只念一条。</div>
+
+            <label class="mt">语音引擎</label>
+            <select id="narratorBackend">
+              <option value="edge">Edge 神经语音 · 音质好，联网即用，无需下载</option>
+              <option value="sovits">GPT-SoVITS · 本地克隆你自己的声音</option>
+              <option value="system">系统语音 · 完全离线，机械音</option>
+            </select>
+
+            <div class="sub-block" id="edgeBlock">
+              <div class="sub-title">Edge 音色</div>
+              <select id="narratorEdgeVoice">
+                <option value="zh-CN-YunxiNeural">云希 · 男 · 阳光青年</option>
+                <option value="zh-CN-YunjianNeural">云健 · 男 · 浑厚，适合解说战况</option>
+                <option value="zh-CN-YunyangNeural">云扬 · 男 · 新闻播报腔</option>
+                <option value="zh-CN-YunxiaNeural">云夏 · 男 · 少年</option>
+                <option value="zh-CN-XiaoxiaoNeural">晓晓 · 女 · 通用自然</option>
+                <option value="zh-CN-XiaoyiNeural">晓伊 · 女 · 活泼</option>
+                <option value="zh-CN-liaoning-XiaobeiNeural">晓北 · 女 · 东北话</option>
+                <option value="zh-CN-shaanxi-XiaoniNeural">晓妮 · 女 · 陕西话</option>
+                <option value="zh-HK-HiuMaanNeural">曉曼 · 女 · 粤语</option>
+                <option value="zh-TW-HsiaoChenNeural">曉臻 · 女 · 台湾腔</option>
+              </select>
+              <div class="hint mt">合成一次约 0.5–1.5 秒，会先把整句备好再出声，不会一句一顿卡顿。</div>
+            </div>
+
+            <div class="sub-block" id="sovitsBlock" style="display:none">
+              <div class="sub-title">GPT-SoVITS 接口</div>
+              <label>接口地址</label>
+              <input id="narratorUrl" placeholder="http://127.0.0.1:9880/tts" />
+              <label class="mt">参考音频路径（服务端本地路径）</label>
+              <input id="narratorRef" placeholder="D:\GPT-SoVITS\ref\voice.wav" />
+              <label class="mt">参考音频文本</label>
+              <input id="narratorPrompt" placeholder="参考音频对应的台词" />
+              <div class="row mt">
+                <div class="grow">
+                  <label>参考语言</label>
+                  <input id="narratorPromptLang" value="zh" />
+                </div>
+                <div class="grow">
+                  <label>合成语言</label>
+                  <input id="narratorTextLang" value="zh" />
+                </div>
+              </div>
+              <div class="row mt">
+                <button class="btn grow" id="ttsProbe">连接测试</button>
+              </div>
+              <div class="hint mt" id="ttsProbeHint">先在本机启动 GPT-SoVITS 的 api_v2.py（默认 9880 端口），再点连接测试。</div>
+
+              <div class="sub-title mt">语音引擎文件</div>
+              <label>安装目录</label>
+              <input id="narratorInstallDir" placeholder="留空则安装到 %LOCALAPPDATA%\FMS-Live\GPT-SoVITS" />
+              <div class="row mt">
+                <select id="ttsVersion" class="grow">
+                  <option value="v5">v5 通用版 · 10.9 GB</option>
+                  <option value="v5-50">v5 50 系显卡版 · 10.6 GB</option>
+                  <option value="v2pro">v2Pro · 8.2 GB</option>
+                </select>
+                <button class="btn primary" id="ttsInstall">下载并安装</button>
+              </div>
+              <div class="progress mt hidden" id="ttsProgressWrap"><div class="progress-bar" id="ttsProgressBar"></div></div>
+              <div class="hint mt" id="ttsStatus">检查安装状态…</div>
+              <div class="row mt">
+                <button class="btn grow" id="ttsStart">启动语音服务</button>
+                <button class="btn grow" id="ttsStop">停止</button>
+              </div>
+              <div class="row mt">
+                <button class="btn grow" id="ttsOpen">打开目录</button>
+                <button class="btn grow hidden" id="ttsCancel">取消下载</button>
+              </div>
+              <div class="hint mt">整合包约 8–11 GB，下载加解压峰值需剩余空间 ≥ 35 GB；装完还要准备 1–5 秒参考音频填到上面。显卡只有 4 GB 显存时合成会慢，建议只在正式直播前试好。</div>
+            </div>
+
+            <label class="mt" style="display:flex;align-items:center;gap:8px">
+              <input id="narratorFallback" type="checkbox" style="width:auto" /> 引擎失败时自动降级到系统语音（不断播）
+            </label>
+
+            <div class="row mt">
+              <button class="btn primary grow" id="saveNarrator">保存</button>
+              <button class="btn" id="testNarrator">试听</button>
+            </div>
+
+            <div class="hint mt" id="narratorHint">声音从本机扬声器播出，OBS 抓桌面音频即可进直播。</div>
+            <div class="hint bad hidden" id="narratorError"></div>
+            <div class="sub-block">
+              <div class="sub-title">最近解说</div>
+              <div id="narratorLog" class="narrator-list scroll-y" style="max-height:180px"></div>
+            </div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="douyin">
+            <div class="card-head"><h2>抖音直播间</h2></div>
+            <label>直播间链接 / 短号</label>
+            <input id="roomId" placeholder="直播间链接或短号，如 62709550908" />
+            <label class="mt">登录 Cookie（可选）</label>
+            <textarea id="douyinCookie" placeholder="把浏览器里 douyin.com 的 Cookie 整行粘进来；留空就用匿名身份连"></textarea>
+            <div class="hint">匿名身份能收到弹幕、礼物、点赞，但拿不到在线人数和进场欢迎。Cookie 只写进本机 config.json，不往外发。</div>
+            <label class="mt">自定义网关（可选）</label>
+            <input id="douyinHost" placeholder="留空自动挑一个，如 webcast100-ws-web-lf.douyin.com" />
+            <div class="row mt">
+              <button class="btn primary grow" id="startDouyin">连接</button>
+              <button class="btn" id="stopDouyin">断开</button>
+            </div>
+            <div class="dy-status">状态：<b id="douyinStatus">未连接</b>　在线 <b id="douyinOnline">0</b></div>
+            <div class="hint mt">真实弹幕只在「设置礼物」里配置过的礼物才会触发动作。连上以后房间号、网关、Cookie 会自动保存。</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="likeReward">
+            <div class="card-head"><h2>点赞奖励</h2></div>
+            <div class="row mt">
+              <div class="grow">
+                <label>每累计点赞数</label>
+                <input id="likeThreshold" type="number" min="1" max="100000" value="100" />
+              </div>
+              <div class="grow">
+                <label>冷却（秒）</label>
+                <input id="likeCooldown" type="number" min="0" max="3600" value="60" />
+              </div>
+            </div>
+            <button class="btn primary full mt" id="saveLikeReward">保存</button>
+            <div class="hint mt">每个观众每累计 N 赞，给自己所在势力 +1 军队；冷却内不重复触发，填 0 表示不限制。</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="shell">
+            <div class="card-head"><h2>桌面与启动</h2></div>
+            <label style="display:flex;align-items:center;gap:8px">
+              <input id="autostartEnabled" type="checkbox" style="width:auto" /> 开机自动启动互动台
+            </label>
+            <label class="mt" style="display:flex;align-items:center;gap:8px">
+              <input id="autoStartGame" type="checkbox" style="width:auto" /> 启动互动台时自动启动游戏（调试端口）
+            </label>
+            <button class="btn primary full mt" id="saveShell">保存</button>
+            <div class="hint mt">开机自启写入当前用户注册表；自动启动游戏仅在互动台自己启动服务时生效。</div>
+          </div>
+        </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="narratorBubble" class="narrator-bubble hidden" data-tone="calm">
+  <div class="nb-head">
+    <span class="nb-avatar">说</span>
+    <span class="nb-title">AI 解说</span>
+    <span class="nb-time" id="nbTime"></span>
+  </div>
+  <div class="nb-text" id="nbText"></div>
+</div>
+
+
+<script>
+// Tauri 命令桥
+async function tauriInvoke(cmd, args = {}) {
+  return await window.__TAURI__.core.invoke(cmd, args);
+}
+
+// 无边框窗口拖拽：在可拖拽区域（.topbar, .brand, #changes）按住左键拖动
+document.addEventListener('mousedown', (event) => {
+  if (event.button !== 0) return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  // 交互元素不触发拖拽
+  if (target.closest('button, a, input, select, textarea, .no-drag, .top-actions, .win-controls, .nav-item')) return;
+  // 仅在这些区域允许拖拽
+  if (!target.closest('.brand, .topbar, #changes')) return;
+  event.preventDefault();
+  tauriInvoke('win_start_drag');
+}, true);
+
+const GIFTS = {
+  'mock.gift.reinforce': '援军礼物',
+  'mock.gift.corruptionDown': '净化礼物',
+  'mock.gift.ceasefire': '休战礼物',
+};
+
+const TAB_META = {
+  data: ['数据总览', '观众、势力与本次直播变动'],
+  test: ['互动测试', '不用开直播也能模拟弹幕、礼物与动作'],
+  settings: ['设置', '礼物映射与抖音直播间连接'],
+};
+
+let giftActions = {};
+let giftNames = {};
+let giftActionDetails = {};
+let gameRunning = false;
+let liveStartedAt = null;
+let likeRewardLoaded = false;
+let lastConnected = false;
+let mapsSignature = '';
+let mapsLoaded = false;
+
+function setLikeHint(threshold) {
+  const el = document.getElementById('likeHintCount');
+  if (el) el.textContent = String(threshold);
+}
+
+function renderLikeReward(cfg) {
+  if (!cfg || likeRewardLoaded) return;
+  likeRewardLoaded = true;
+  document.getElementById('likeThreshold').value = String(cfg.threshold ?? 100);
+  document.getElementById('likeCooldown').value = String(cfg.cooldownSeconds ?? 60);
+  setLikeHint(cfg.threshold ?? 100);
+}
+
+let chgBase = null; // 本次变动的基线快照（开播时重置）
+let chgScope = 'live'; // live = 只看互动势力；all = 全图
+const chgInteracted = new Set(); // 本场有观众操作过的势力名
+let chgLastNations = []; // 最近一次势力列表，供范围切换重算
+
+function hexAlpha(hex, a) {
+  const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
+  if (!m) return `rgba(53, 224, 240, ${a})`;
+  const v = parseInt(m[1], 16);
+  return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${a})`;
+}
+
+// 同一势力在榜上 / 汇总卡里保持同一颜色：游戏没给色，就按 id 稳定散列
+function nationColor(n) {
+  if (n && n.color) return n.color;
+  return '#35E0F0';
+}
+
+function fmtClock(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = String(Math.floor(total / 3600)).padStart(2, '0');
+  const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+  const s = String(total % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+function tickLive() {
+  document.getElementById('liveTime').textContent = liveStartedAt ? fmtClock(Date.now() - liveStartedAt) : '未开播';
+}
+setInterval(tickLive, 1000);
+
+/* ---------- 导航 ---------- */
+function switchTab(name) {
+  document.querySelectorAll('.nav-item').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.panel-view').forEach((view) => {
+    view.classList.toggle('hidden', view.dataset.panel !== name);
+  });
+  const meta = TAB_META[name] || TAB_META.data;
+  document.getElementById('pageTitle').textContent = meta[0];
+  document.getElementById('pageSub').textContent = meta[1];
+  if (name === 'test') loadMaps();
+}
+document.querySelectorAll('.nav-item').forEach((tab) => {
+  tab.onclick = () => switchTab(tab.dataset.tab);
+});
+
+/* ---------- 卡片标签页 ---------- */
+document.querySelectorAll('[data-card-tabs]').forEach((bar) => {
+  bar.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-card-tab]');
+    if (!btn) return;
+    const scope = bar.closest('.panel-view');
+    if (!scope) return;
+    const key = btn.dataset.cardTab;
+    bar.querySelectorAll('[data-card-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+    scope.querySelectorAll('[data-card-panel]').forEach((card) => {
+      card.classList.toggle('hidden', card.dataset.cardPanel !== key);
+    });
+  });
+});
+
+async function loadState() {
+  try {
+    const state = await tauriInvoke('api_state');
+    renderConn(state);
+    renderVersion(state);
+    renderStats(state);
+    renderNations(state.nations || []);
+    renderMembers(state.memberships || []);
+    renderGiftOptions(state.giftRules || {});
+    renderLikeReward(state.likeReward);
+    renderNarrator(state.narrator);
+    renderTts(state.tts);
+    if (!window.__logRendered && state.events?.length) {
+      renderLog(state.events);
+      window.__logRendered = true;
+    }
+    if (state.connected && !lastConnected) loadMaps(true);
+    lastConnected = !!state.connected;
+  } catch {
+    renderConn({ connected: false });
+    lastConnected = false;
+  }
+}
+
+function renderConn(state) {
+  document.getElementById('dot').classList.toggle('on', !!state.connected);
+  document.getElementById('connText').textContent = state.connected ? '游戏已连接' : '游戏未连接';
+  const dy = state.douyin;
+  document.getElementById('douyinStatus').textContent = dy?.running ? '已连接直播间' : '未连接';
+  document.getElementById('douyinOnline').textContent = String(Number(state.online || 0));
+  // 已保存的 Cookie 不回显明文，只用占位提示告诉主播「那串还在」
+  const cookieBox = document.getElementById('douyinCookie');
+  if (cookieBox && !cookieBox.value.trim()) {
+    cookieBox.placeholder = dy?.hasCookie
+      ? '已保存登录 Cookie（留空继续用它，想换就整行覆盖）'
+      : '把浏览器里 douyin.com 的 Cookie 整行粘进来；留空就用匿名身份连';
+  }
+  const hostBox = document.getElementById('douyinHost');
+  if (hostBox && !hostBox.value && dy?.host) hostBox.placeholder = `已保存：${dy.host}`;
+  const roomBox = document.getElementById('roomId');
+  if (roomBox && !roomBox.value && dy?.roomId) roomBox.value = dy.roomId;
+  const total = state.likes?.total;
+  document.getElementById('likeTotal').textContent = typeof total === 'number' ? `累计 ${total}` : '';
+
+  if (state.live) {
+    liveStartedAt = state.live.startedAt || null;
+    document.getElementById('liveGifts').textContent = String(state.live.giftCount ?? 0);
+    tickLive();
+  }
+
+  const offline = document.getElementById('offline');
+  offline.classList.toggle('hidden', !!state.connected);
+  if (!state.connected) {
+    const running = state.gameRunning;
+    gameRunning = !!running;
+    document.getElementById('offlineReason').textContent = running
+      ? '游戏正在运行但没有调试端口，点「重启游戏」会先关闭游戏（请先存档）。'
+      : '游戏未启动，点「启动游戏」会自动带调试端口启动。';
+    document.getElementById('launchGame').textContent = running ? '重试连接' : '启动游戏';
+  }
+}
+
+function renderVersion(state) {
+  if (!state.version) return;
+  document.getElementById('appVersion').textContent = `v${state.version}`;
+}
+
+function renderStats(state) {
+  // 在线人数优先用抖音推的真实数字；匿名连接拿不到时退回「已加入势力的观众数」
+  const joined = (state.memberships || []).length;
+  const online = Number(state.online || 0);
+  document.getElementById('statViewers').textContent = String(online > 0 ? online : joined);
+  const note = document.getElementById('statViewersNote');
+  if (note) note.textContent = online > 0 ? '当前在线' : '在场观众';
+  document.getElementById('sbViewers').textContent = String(online > 0 ? online : joined);
+  document.getElementById('statNations').textContent = String((state.viewerStats || []).length);
+  document.getElementById('statLikes').textContent = String(state.likes?.total ?? 0);
+  const pending = state.queue?.pending || 0;
+  const q = document.getElementById('statQueue');
+  q.textContent = String(pending);
+  q.closest('.stat')?.classList.toggle('accent-bad', pending > 5);
+}
+
+const RANK_PALETTE = ['#35E0F0', '#35E0F0', '#35E0F0', '#35E0F0', '#35E0F0', '#35E0F0', '#35E0F0', '#35E0F0', '#35E0F0', '#35E0F0'];
+
+function renderNations(list) {
+  const countEl = document.getElementById('nationCount');
+  if (countEl) countEl.textContent = list.length ? `${list.length} 个` : '';
+  const box = document.getElementById('nations');
+  if (!box) return;
+  renderHero(list);
+  try { renderChangeSummary(list); } catch (e) { console.warn('renderChangeSummary', e); }
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">暂无势力（确认游戏已加载世界）</div>';
+    return;
+  }
+  const sorted = [...list].sort((a, b) => (b.provinceCount || 0) - (a.provinceCount || 0));
+  const max = Math.max(1, ...sorted.map((n) => n.provinceCount || 0));
+  const total = sorted.reduce((s, n) => s + (n.provinceCount || 0), 0) || 1;
+  const nameCount = new Map();
+  for (const n of sorted) {
+    const k = n.name || ('势力 ' + n.id);
+    nameCount.set(k, (nameCount.get(k) || 0) + 1);
+  }
+  box.innerHTML = '';
+  sorted.forEach((n, i) => {
+    const c = nationColor(n);
+    const el = document.createElement('div');
+    el.className = 'rk';
+    el.style.setProperty('--c', c);
+    const pct = Math.round(((n.provinceCount || 0) / total) * 100);
+    const nm = n.name || ('势力 ' + n.id);
+    // 同名势力追加小标：优先首府省名，没有就退到编号
+    const dupTag = (nameCount.get(nm) || 0) > 1
+      ? `<span class="dup" title="同名势力，用首府区分">${escapeHtml(n.capitalName || ('#' + n.id))}</span>`
+      : '';
+    el.innerHTML = `<span class="no">${i + 1}</span>`
+      + `<span class="dotc" style="background:${escapeHtml(c)}"></span>`
+      + `<span class="nm"><span class="nmt">${escapeHtml(nm)}</span>${dupTag}</span>`
+      + `<span class="num">${n.provinceCount ?? 0}<em>${pct}%</em></span>`
+      + `<span class="bar"><i></i></span>`;
+    el.querySelector('.bar > i').style.width = Math.round(((n.provinceCount || 0) / max) * 100) + '%';
+    el.title = `${n.name || n.id} · ${n.provinceCount ?? 0} 省 · 占全图 ${pct}%`;
+    el.onclick = () => {
+      document.getElementById('commentText').value = '加入 ' + (n.name || n.id);
+      switchTab('test');
+      document.getElementById('commentText').focus();
+    };
+    box.appendChild(el);
+  });
+}
+
+function renderChangeSummary(list) {
+  const nameEl = document.getElementById('chgName');
+  if (!nameEl || !list || !list.length) return;
+  chgLastNations = list;
+
+  const key = liveStartedAt || 0;
+  const snap = () => ({
+    key,
+    sig: list.length + ':' + list.reduce((s, n) => s + (n.provinceCount || 0), 0),
+    map: new Map(list.map((n) => [String(n.id), n.provinceCount || 0])),
+    total: list.reduce((s, n) => s + (n.provinceCount || 0), 0),
+    count: list.length,
+    hits: 1,
+    settled: false,
+  });
+  if (!chgBase || chgBase.key !== key) {
+    chgBase = snap();
+  } else if (!chgBase.settled) {
+    // 世界可能还在加载：名单与总省数连续 3 次一致才锁定基线，避免虚假涨跌
+    const sig = list.length + ':' + list.reduce((s, n) => s + (n.provinceCount || 0), 0);
+    if (chgBase.sig === sig) {
+      chgBase.hits += 1;
+      if (chgBase.hits >= 3) chgBase.settled = true;
+    } else {
+      chgBase = snap();
+    }
+  }
+  const ready = chgBase.settled;
+
+  // 互动范围但还没有观众操作：不拿全图数据冒充，直接显示空态
+  if (chgScope === 'live' && chgInteracted.size === 0) {
+    nameEl.textContent = '等待观众互动';
+    const crest0 = document.getElementById('chgCrest');
+    if (crest0) { crest0.textContent = '—'; crest0.style.background = 'rgba(255,255,255,.08)'; }
+    const delta0 = document.getElementById('chgDelta');
+    if (delta0) { delta0.textContent = '+0'; delta0.classList.remove('down'); }
+    const sub0 = document.getElementById('chgSub');
+    if (sub0) sub0.textContent = '自开播起 · 观众操作过才计入';
+    const lbl0 = document.getElementById('chgNationsLabel');
+    if (lbl0) lbl0.textContent = '涉及势力';
+    for (const id of ['chgGain', 'chgLoss', 'chgNet', 'chgNations']) {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = '0'; el.classList.remove('up', 'down'); }
+    }
+    return;
+  }
+
+  // 统计范围：互动 = 只看本场有观众操作过的势力
+  const scopedLive = chgScope === 'live' && chgInteracted.size > 0;
+  const pool = scopedLive
+    ? list.filter((n) => chgInteracted.has(n.name || ('势力 ' + n.id)))
+    : list;
+  const rows = pool.length ? pool : list;
+
+  let gain = 0;
+  let loss = 0;
+  const deltas = [];
+  for (const n of rows) {
+    const before = chgBase.map.get(String(n.id));
+    const now = n.provinceCount || 0;
+    const d = before == null ? now : now - before;
+    if (d > 0) gain += d;
+    else if (d < 0) loss += -d;
+    deltas.push({ n, d });
+  }
+  const net = ready ? gain - loss : 0;
+  const baseScoped = rows.filter((n) => chgBase.map.has(String(n.id))).length;
+  const nationDelta = ready ? rows.length - baseScoped : 0;
+
+  // 本场涨地最多的势力（无人涨地时退回第一势力）
+  const mover = (ready && deltas.filter((x) => x.d > 0).sort((a, b) => b.d - a.d)[0])
+    || deltas.sort((a, b) => (b.n.provinceCount || 0) - (a.n.provinceCount || 0))[0];
+
+  const crest = document.getElementById('chgCrest');
+  const delta = document.getElementById('chgDelta');
+  if (mover) {
+    const nm = mover.n.name || ('势力 ' + mover.n.id);
+    const shown = ready ? mover.d : 0;
+    nameEl.textContent = nm;
+    if (crest) {
+      crest.textContent = [...nm][0] || '—';
+      crest.style.background = nationColor(mover.n);
+    }
+    if (delta) {
+      delta.textContent = (shown > 0 ? '+' : '') + shown;
+      delta.classList.toggle('down', shown < 0);
+    }
+  }
+
+  const sub = document.getElementById('chgSub');
+  if (sub) {
+    const scopeTxt = key ? '自开播起' : '自启动起';
+    const where = scopedLive ? '互动' : '全图';
+    const own = mover ? (mover.n.provinceCount || 0) : 0;
+    const cap = mover && mover.n.capitalName ? ` · 首府 ${mover.n.capitalName}` : '';
+    sub.textContent = `${scopeTxt} · ${where}${cap} · 现 ${own} 省`;
+  }
+
+  const paint = (id, text, tone) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove('up', 'down');
+    if (tone) el.classList.add(tone);
+  };
+  const lbl = document.getElementById('chgNationsLabel');
+  if (lbl) lbl.textContent = scopedLive ? '涉及势力' : '净增势力';
+  paint('chgGain', gain > 0 ? `+${gain}` : String(gain), gain > 0 ? 'up' : '');
+  paint('chgLoss', loss > 0 ? `-${loss}` : String(loss), loss > 0 ? 'down' : '');
+  paint('chgNet', net > 0 ? `+${net}` : String(net), net > 0 ? 'up' : net < 0 ? 'down' : '');
+  if (scopedLive) {
+    // 互动视角看的是“碰到几个势力”，不是增减
+    paint('chgNations', String(rows.length), '');
+  } else {
+    paint('chgNations', nationDelta > 0 ? `+${nationDelta}` : String(nationDelta), nationDelta > 0 ? 'up' : nationDelta < 0 ? 'down' : '');
+  }
+}
+
+function renderHero(list) {
+  const nameEl = document.getElementById('heroName');
+  if (!nameEl) return;
+  const top = [...list].sort((a, b) => (b.provinceCount || 0) - (a.provinceCount || 0))[0];
+  const sum = list.reduce((s, n) => s + (n.provinceCount || 0), 0);
+  if (!top) {
+    nameEl.textContent = '等待世界数据';
+    document.getElementById('heroSub').textContent = '— 省 · 领跑势力';
+    document.getElementById('heroAva').textContent = '—';
+    return;
+  }
+  const nm = top.name || ('势力 ' + top.id);
+  nameEl.textContent = nm;
+  document.getElementById('heroSub').textContent = `${top.provinceCount ?? 0} 省 · ${top.capitalName ? '首府 ' + top.capitalName + ' / ' : ''}全图 ${sum} 省`;
+  document.getElementById('heroAva').textContent = nm.trim().charAt(0);
+}
+
+function renderMembers(list) {
+  document.getElementById('memberCount').textContent = list.length ? `${list.length} 人` : '';
+  // 观众加入的势力也算本场互动范围
+  let changed = false;
+  for (const m of list) {
+    if (m && m.nationName && !chgInteracted.has(m.nationName)) {
+      chgInteracted.add(m.nationName);
+      changed = true;
+    }
+  }
+  if (changed && chgLastNations.length) {
+    try { renderChangeSummary(chgLastNations); } catch (e) { console.warn('renderChangeSummary', e); }
+  }
+  const body = document.getElementById('members');
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="3" class="empty">暂无</td></tr>';
+    return;
+  }
+  body.innerHTML = '';
+  for (const m of list) {
+    const tr = document.createElement('tr');
+    const initial = (m.displayName || '?').trim().charAt(0) || '?';
+    tr.innerHTML = `<td>${escapeHtml(m.viewerId)}</td><td><span class="avatar">${escapeHtml(initial)}</span>${escapeHtml(m.displayName)}</td><td>${escapeHtml(m.nationName)}</td>`;
+    body.appendChild(tr);
+  }
+}
+
+function renderGiftOptions(rules) {
+  const entries = Object.entries(rules || {});
+  const signature = entries.map(([key, action]) => `${key}=${giftActions[action] || action}`).join(',');
+  // 主控台右栏的“礼物规则”表（不依赖设置页是否已加载）
+  const body = document.getElementById('ruleRows');
+  if (body && body.dataset.signature !== signature) {
+    body.dataset.signature = signature;
+    if (!entries.length) {
+      body.innerHTML = '<tr><td colspan="3" class="empty">暂无配置</td></tr>';
+    } else {
+      body.innerHTML = '';
+      for (const [key, action] of entries) {
+        const tr = document.createElement('tr');
+        const name = (typeof giftNames !== 'undefined' && giftNames[key]) || GIFTS[key] || key;
+        tr.innerHTML = `<td>${escapeHtml(name)}</td><td class="ico">✦</td><td class="eff">${escapeHtml(giftActions[action] || action)}</td>`;
+        body.appendChild(tr);
+      }
+    }
+  }
+  const select = document.getElementById('giftSelect');
+  if (!select) return;
+  if (select.dataset.signature === signature) return;
+  const current = select.value;
+  select.innerHTML = '';
+  for (const [key, action] of entries) {
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.textContent = `${GIFTS[key] || key} · ${giftActions[action] || action}`;
+    select.appendChild(opt);
+  }
+  if (current && entries.some(([key]) => key === current)) select.value = current;
+  select.dataset.signature = signature;
+}
+
+let logFilter = 'all';
+
+function renderLog(list) {
+  const log = document.getElementById('log');
+  if (!log) return;
+  window.__allEvents = list || [];
+  const rows = (list || []).filter((e) => {
+    const k = String(e.kind || '').toLowerCase();
+    if (logFilter === 'all') return true;
+    if (logFilter === 'change') return k === 'change' || k === 'join';
+    if (logFilter === 'gift') return k === 'gift';
+    return true;
+  });
+  log.innerHTML = '';
+  if (!rows.length) {
+    log.innerHTML = '<div class="empty">暂时没有事件</div>';
+    return;
+  }
+  for (const e of rows) log.appendChild(buildItem(e));
+  log.scrollTop = log.scrollHeight;
+}
+
+function buildItem(e) {
+  const el = document.createElement('div');
+  const kind = String(e.kind || 'system').toLowerCase();
+  const tone = e.ok === false ? 'bad'
+    : kind === 'change' || kind === 'join' ? (kind === 'join' ? 'ok' : 'change')
+    : kind === 'gift' ? 'gift'
+    : kind === 'test' ? 'test'
+    : 'sys';
+  el.className = 'item ' + tone;
+  const message = String(e.message || e.text || '');
+  const time = new Date(e.time).toLocaleTimeString('zh-CN', { hour12: false });
+  const who = message.trim().split(/[\s，,]+/)[0] || '';
+  const initial = kind === 'system' ? '◈' : (who.charAt(0).toUpperCase() || '·');
+  const badge = kind === 'system' ? 'SYS' : kind.toUpperCase().slice(0, 6);
+  el.innerHTML = `<span class="k">${escapeHtml(badge)}</span>`
+    + `<span class="av">${escapeHtml(initial)}</span>`
+    + `<span class="m">${escapeHtml(message)}</span>`
+    + `<span class="t">${time}</span>`;
+  return el;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ---------- AI 解说 ---------- */
+let narratorCfgLoaded = false;
+let narratorSignature = '';
+let narratorBubbleTimer = null;
+
+function narratorClock(ms) {
+  return new Date(ms || Date.now()).toLocaleTimeString('zh-CN', { hour12: false });
+}
+
+function showNarratorBubble(item) {
+  const box = document.getElementById('narratorBubble');
+  if (!box || !item) return;
+  document.getElementById('nbText').textContent = item.text || '';
+  document.getElementById('nbTime').textContent = narratorClock(item.time);
+  box.dataset.tone = item.tone || 'calm';
+  box.classList.remove('hidden');
+  if (narratorBubbleTimer) clearTimeout(narratorBubbleTimer);
+  const hold = Math.min(24000, Math.max(6000, (item.text || '').length * 240));
+  narratorBubbleTimer = setTimeout(() => box.classList.add('hidden'), hold);
+}
+
+function renderNarratorLog(items) {
+  const box = document.getElementById('narratorLog');
+  if (!box) return;
+  if (!items.length) {
+    box.innerHTML = '<div class="empty">暂无解说</div>';
+    return;
+  }
+  box.innerHTML = '';
+  for (const item of [...items].reverse()) {
+    const label = item.kind === 'macro' ? '局势' : item.kind === 'test' ? '试听' : '快讯';
+    const tone = item.kind === 'macro' ? 'macro' : (item.tone || '');
+    const row = document.createElement('div');
+    row.className = `narrator-row ${tone}`;
+    row.innerHTML = `<span class="t">${narratorClock(item.time)}</span><span class="k">${label}</span><span class="m">${escapeHtml(item.text || '')}</span>`;
+    box.appendChild(row);
+  }
+}
+
+function renderNarrator(narrator) {
+  if (!narrator) return;
+  const items = narrator.items || [];
+  const signature = items.map((item) => item.id).join(',');
+  if (signature !== narratorSignature) {
+    narratorSignature = signature;
+    renderNarratorLog(items);
+    if (items.length) showNarratorBubble(items[items.length - 1]);
+  }
+  const stateEl = document.getElementById('narratorState');
+  const enabled = document.getElementById('narratorEnabled')?.checked;
+  if (stateEl) stateEl.textContent = narrator.speaking ? '播报中…' : (enabled ? '运行中' : '已关闭');
+  const errorEl = document.getElementById('narratorError');
+  if (errorEl) {
+    errorEl.textContent = narrator.error || '';
+    errorEl.classList.toggle('hidden', !narrator.error);
+  }
+}
+
+function syncBackendBlocks() {
+  const backend = document.getElementById('narratorBackend').value;
+  document.getElementById('edgeBlock').style.display = backend === 'edge' ? '' : 'none';
+  document.getElementById('sovitsBlock').style.display = backend === 'sovits' ? '' : 'none';
+}
+
+function applyNarratorConfig(cfg) {
+  if (!cfg) return;
+  document.getElementById('narratorEnabled').checked = !!cfg.enabled;
+  document.getElementById('narratorVoice').checked = cfg.voice !== false;
+  document.getElementById('narratorVolume').value = String(cfg.volume ?? 0.8);
+  document.getElementById('narratorGap').value = String(cfg.eventGap ?? 8);
+  document.getElementById('narratorMacro').value = String(cfg.macroInterval ?? 180);
+  document.getElementById('narratorSpeed').value = String(cfg.speed ?? 1);
+  document.getElementById('narratorLevel').value = cfg.narrateLevel || 'important';
+  document.getElementById('narratorBackend').value = cfg.ttsBackend || 'edge';
+  document.getElementById('narratorEdgeVoice').value = cfg.edgeVoice || 'zh-CN-YunxiNeural';
+  document.getElementById('narratorFallback').checked = cfg.ttsFallback !== false;
+  document.getElementById('narratorUrl').value = cfg.ttsUrl || '';
+  document.getElementById('narratorRef').value = cfg.refAudio || '';
+  document.getElementById('narratorPrompt').value = cfg.promptText || '';
+  document.getElementById('narratorPromptLang').value = cfg.promptLang || 'zh';
+  document.getElementById('narratorTextLang').value = cfg.textLang || 'zh';
+  if (!ttsDirLoaded) {
+    document.getElementById('narratorInstallDir').value = cfg.installDir || '';
+    ttsDirLoaded = true;
+  }
+  syncBackendBlocks();
+}
+
+async function loadNarratorConfig() {
+  if (narratorCfgLoaded) return;
+  try {
+    const data = await tauriInvoke('api_narrator');
+    narratorCfgLoaded = true;
+    applyNarratorConfig(data.config);
+    renderNarrator({ items: data.items || [], speaking: data.speaking, error: data.error });
+  } catch {}
+}
+
+async function saveNarrator() {
+  const data = await tauriInvoke('api_narrator_set', {
+    enabled: document.getElementById('narratorEnabled').checked,
+    voice: document.getElementById('narratorVoice').checked,
+    volume: Number(document.getElementById('narratorVolume').value),
+    macroInterval: Number(document.getElementById('narratorMacro').value),
+    eventGap: Number(document.getElementById('narratorGap').value),
+    narrateLevel: document.getElementById('narratorLevel').value,
+    ttsBackend: document.getElementById('narratorBackend').value,
+    edgeVoice: document.getElementById('narratorEdgeVoice').value,
+    ttsFallback: document.getElementById('narratorFallback').checked,
+    ttsUrl: document.getElementById('narratorUrl').value.trim(),
+    refAudio: document.getElementById('narratorRef').value.trim(),
+    promptText: document.getElementById('narratorPrompt').value,
+    promptLang: document.getElementById('narratorPromptLang').value.trim(),
+    textLang: document.getElementById('narratorTextLang').value.trim(),
+    speed: Number(document.getElementById('narratorSpeed').value),
+    installDir: document.getElementById('narratorInstallDir').value.trim(),
+  });
+  if (!data.ok) {
+    alert(data.error || '保存失败');
+    return;
+  }
+  applyNarratorConfig(data.config);
+  loadState();
+}
+
+async function testNarrator() {
+  const btn = document.getElementById('testNarrator');
+  const hint = document.getElementById('narratorHint');
+  const backend = document.getElementById('narratorBackend').value;
+  const name = { edge: 'Edge 神经语音', sovits: 'GPT-SoVITS', system: '系统语音' }[backend] || backend;
+  btn.disabled = true;
+  hint.textContent = `正在用${name}合成并播放…`;
+  try {
+    const data = await tauriInvoke('api_narrator_test', { text: '' });
+    hint.textContent = data.ok
+      ? `已用${name}试听：${data.item?.text || ''}`
+      : `试听失败：${data.error || '未知错误'}`;
+  } catch (e) {
+    hint.textContent = `试听失败：${e.message}`;
+  }
+  btn.disabled = false;
+  loadState();
+}
+
+async function probeSovits() {
+  const btn = document.getElementById('ttsProbe');
+  const box = document.getElementById('ttsProbeHint');
+  btn.disabled = true;
+  box.textContent = '正在连接…';
+  try {
+    const data = await tauriInvoke('api_tts_probe', {
+      url: document.getElementById('narratorUrl').value.trim(),
+    });
+    box.textContent = data.ok
+      ? `已连上：${data.message || 'GPT-SoVITS 就绪'}`
+      : `连不上：${data.error || '请确认 api_v2.py 已启动'}`;
+  } catch (e) {
+    box.textContent = `连不上：${e.message}`;
+  }
+  btn.disabled = false;
+}
+
+/* ---------- GPT-SoVITS 下载安装 ---------- */
+let ttsDirLoaded = false;
+let lastTtsPhase = '';
+let ttsLast = null;
+
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(2)} GB`;
+  if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)} MB`;
+  if (v >= 1024) return `${(v / 1024).toFixed(0)} KB`;
+  return `${v} B`;
+}
+
+function renderTts(tts) {
+  if (!tts) return;
+  ttsLast = tts;
+  const st = tts.status || {};
+  const phase = st.phase || 'idle';
+  const busy = !!tts.busy;
+  const showBar = busy && phase === 'downloading';
+  const wrap = document.getElementById('ttsProgressWrap');
+  const bar = document.getElementById('ttsProgressBar');
+  wrap.classList.toggle('hidden', !showBar);
+  if (showBar) {
+    const pct = Math.max(0, Math.min(100, Number(st.percent) || 0));
+    bar.style.width = `${pct.toFixed(1)}%`;
+  }
+
+  let text;
+  if (phase === 'failed') {
+    text = `安装失败：${st.error || '未知错误'}`;
+  } else if (phase === 'cancelled') {
+    text = '已取消安装';
+  } else if (phase === 'downloading') {
+    text = `${st.message || '下载中'} ${fmtBytes(st.received)} / ${fmtBytes(st.total)}（${(Number(st.percent) || 0).toFixed(1)}%）`;
+  } else if (busy) {
+    text = st.message || '安装中…';
+  } else if (tts.installed) {
+    text = `已安装：${tts.root}${tts.serviceRunning ? ' · 语音服务运行中' : ' · 语音服务未启动'}`;
+  } else {
+    text = `未安装 · 安装目录：${tts.dir}`;
+  }
+  const statusEl = document.getElementById('ttsStatus');
+  statusEl.textContent = text;
+  statusEl.className = `hint mt${phase === 'failed' ? ' bad' : ''}`;
+
+  const installBtn = document.getElementById('ttsInstall');
+  installBtn.disabled = busy;
+  installBtn.textContent = busy ? '安装中…' : (tts.installed ? '重新安装' : '下载并安装');
+  document.getElementById('ttsCancel').classList.toggle('hidden', !busy);
+  document.getElementById('ttsStart').disabled = busy || !tts.installed || !!tts.serviceRunning;
+  document.getElementById('ttsStop').disabled = !tts.serviceRunning;
+  document.getElementById('ttsVersion').disabled = busy;
+  document.getElementById('narratorInstallDir').disabled = busy;
+
+  if (phase === 'done' && lastTtsPhase !== 'done') {
+    // 后端写入了安装目录与接口地址，重新读配置
+    narratorCfgLoaded = false;
+    loadNarratorConfig();
+  }
+  lastTtsPhase = phase;
+}
+
+async function installTts() {
+  const version = document.getElementById('ttsVersion').value;
+  const dir = document.getElementById('narratorInstallDir').value.trim();
+  await tauriInvoke('api_narrator_set', { installDir: dir });
+  const data = await tauriInvoke('api_tts_install', { version });
+  if (!data.ok) alert(data.error || '无法开始安装');
+  loadState();
+}
+
+async function ttsAction(command, label) {
+  const data = await tauriInvoke(command);
+  if (!data.ok) alert(`${label}失败：${data.error || '未知错误'}`);
+  loadState();
+}
+
+async function sendComment() {
+  const body = {
+    viewerId: document.getElementById('commentUser').value.trim(),
+    displayName: document.getElementById('commentName').value.trim() || '观众',
+    text: document.getElementById('commentText').value.trim(),
+  };
+  if (!body.text) return;
+  await tauriInvoke('api_comment', body);
+}
+
+async function sendGift() {
+  const body = {
+    viewerId: document.getElementById('giftUser').value.trim(),
+    displayName: document.getElementById('giftName').value.trim() || '观众',
+    giftId: document.getElementById('giftSelect').value,
+    eventId: 'ui-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+  };
+  await tauriInvoke('api_gift', body);
+}
+
+async function loadGifts() {
+  let data;
+  try {
+    data = await tauriInvoke('api_gifts');
+  } catch {
+    return;
+  }
+  giftActions = data.actions || {};
+  giftActionDetails = data.actionDetails || {};
+  for (const g of data.seen || []) {
+    if (g.giftId && g.giftName) giftNames[g.giftId] = g.giftName;
+  }
+  // 礼物下拉列观众能用的动作（旧版 16 个全开，等于全部）；hostOnly 现在恒空
+  const audienceActions = data.audienceActions || giftActions;
+  const hostOnlySet = new Set(data.hostOnly || []);
+
+  const select = document.getElementById('newGiftAction');
+  if (!select.options.length) {
+    for (const [key, label] of Object.entries(audienceActions)) {
+      const opt = document.createElement('option');
+      opt.value = key;
+      opt.textContent = label;
+      select.appendChild(opt);
+    }
+    select.onchange = updateGiftActionHint;
+  }
+  updateGiftActionHint();
+
+  const body = document.getElementById('giftRuleRows');
+  const entries = Object.entries(data.rules || {});
+  if (!entries.length) {
+    body.innerHTML = '<tr><td colspan="3" class="empty">暂无配置</td></tr>';
+  } else {
+    body.innerHTML = '';
+    for (const [giftId, action] of entries) {
+      const tr = document.createElement('tr');
+      const name = document.createElement('td');
+      name.innerHTML = `<span class="gift-id">${escapeHtml(giftId)}</span>`;
+      const act = document.createElement('td');
+      act.textContent = (giftActions[action] || action) + (hostOnlySet.has(action) ? '（仅主播，观众不触发）' : '');
+      act.title = giftActionDetails[action] || '';
+      const ops = document.createElement('td');
+      ops.style.textAlign = 'right';
+      const del = document.createElement('button');
+      del.className = 'btn tiny';
+      del.textContent = '删除';
+      del.onclick = () => removeGiftRule(giftId);
+      ops.appendChild(del);
+      tr.append(name, act, ops);
+      body.appendChild(tr);
+    }
+  }
+
+  const seenBox = document.getElementById('seenGifts');
+  const seen = data.seen || [];
+  if (!seen.length) {
+    seenBox.textContent = '同 ID 会覆盖原映射';
+  } else {
+    seenBox.innerHTML = '直播中出现但未配置：';
+    for (const g of seen.slice(0, 8)) {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.style.marginLeft = '5px';
+      chip.textContent = g.giftName ? `${g.giftName}（${g.giftId}）×${g.count}` : `${g.giftId} ×${g.count}`;
+      chip.onclick = () => { document.getElementById('newGiftId').value = g.giftId; };
+      seenBox.appendChild(chip);
+    }
+  }
+
+  renderGiftOptions(data.rules || {});
+  renderTestActions(data.actions || {});
+}
+
+function updateGiftActionHint() {
+  const select = document.getElementById('newGiftAction');
+  const hint = document.getElementById('giftActionHint');
+  if (!select || !hint) return;
+  hint.textContent = giftActionDetails[select.value] || '选择动作后显示详细说明';
+}
+
+function renderTestActions(actions) {
+  const box = document.getElementById('testActions');
+  if (!box) return;
+  const signature = Object.keys(actions).join(',');
+  if (!signature || box.dataset.signature === signature) return;
+  box.dataset.signature = signature;
+  box.innerHTML = '';
+  for (const [action, label] of Object.entries(actions)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip';
+    btn.textContent = label;
+    btn.title = giftActionDetails[action] || '';
+    btn.onclick = () => triggerTestAction(action, label);
+    box.appendChild(btn);
+  }
+}
+
+async function triggerTestAction(action, label) {
+  const hint = document.getElementById('testActionResult');
+  hint.className = 'hint mt';
+  hint.textContent = `正在执行：${label}…`;
+  try {
+    const data = await tauriInvoke('api_action_test', {
+      displayName: document.getElementById('giftName').value.trim() || '测试观众',
+      viewerId: document.getElementById('giftUser').value.trim(),
+      action,
+    });
+    hint.textContent = data.ok
+      ? `已执行：${label}${data.targetName ? ` → ${data.targetName}` : ''}`
+      : `失败：${data.error || '未知错误'}`;
+    hint.className = `hint mt ${data.ok ? 'ok' : 'bad'}`;
+  } catch (e) {
+    hint.textContent = `失败：${e.message}`;
+    hint.className = 'hint mt bad';
+  }
+  loadState();
+}
+
+/* ---------- 地图 ---------- */
+function setMapHint(text, kind) {
+  const el = document.getElementById('mapResult');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = `hint mt ${kind || ''}`;
+}
+
+async function loadMaps(force) {
+  let data;
+  try {
+    data = await tauriInvoke('api_maps');
+  } catch (e) {
+    setMapHint(`刷新失败：${e.message}`, 'bad');
+    return;
+  }
+  if (!data.ok) {
+    setMapHint(data.error || '获取存档失败', 'bad');
+    return;
+  }
+  const maps = data.maps || [];
+  const sig = maps.map((m) => `${m.name}|${m.byteLength}`).join(',');
+  if (!force && mapsLoaded && sig === mapsSignature) {
+    setMapHint(`共 ${maps.length} 个存档`, '');
+    return;
+  }
+  mapsSignature = sig;
+  mapsLoaded = true;
+  const sel = document.getElementById('mapSelect');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  if (!maps.length) {
+    const o = document.createElement('option');
+    o.textContent = '暂无存档';
+    o.value = '';
+    sel.appendChild(o);
+    setMapHint('游戏本机存档为空', 'bad');
+    return;
+  }
+  for (const m of maps) {
+    const o = document.createElement('option');
+    o.value = m.name;
+    const d = m.gameDate ? ` · ${m.gameDate}` : '';
+    o.textContent = `${m.name}${d}`;
+    sel.appendChild(o);
+  }
+  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  setMapHint(`共 ${maps.length} 个存档`, '');
+}
+
+async function loadMap() {
+  const sel = document.getElementById('mapSelect');
+  const name = sel.value;
+  if (!name) { setMapHint('请先选择存档', 'bad'); return; }
+  if (!confirm(`将加载地图「${name}」。\n当前未保存进度会丢失，观众归属会被清空。是否继续？`)) return;
+  setMapHint(`正在加载「${name}」…（可能需要几十秒）`, '');
+  try {
+    const data = await tauriInvoke('api_map_load', { name });
+    if (data.ok) {
+      setMapHint(`已加载：${data.name || name}`, 'ok');
+    } else {
+      setMapHint(`失败：${data.error || '未知错误'}`, 'bad');
+    }
+  } catch (e) {
+    setMapHint(`失败：${e.message}`, 'bad');
+  }
+  loadState();
+}
+
+async function addGiftRule() {
+  const giftId = document.getElementById('newGiftId').value.trim();
+  const action = document.getElementById('newGiftAction').value;
+  if (!giftId) return;
+  const data = await tauriInvoke('api_gifts_set', { giftId, action });
+  if (!data.ok) {
+    alert(data.error || '保存失败');
+    return;
+  }
+  document.getElementById('newGiftId').value = '';
+  await loadGifts();
+  loadState();
+}
+
+async function removeGiftRule(giftId) {
+  await tauriInvoke('api_gifts_remove', { giftId });
+  await loadGifts();
+  loadState();
+}
+
+async function loadChanges() {
+  let data;
+  try {
+    data = await tauriInvoke('api_changes');
+  } catch {
+    return;
+  }
+  const list = (data.changes || []).slice(-40).reverse();
+  const body = document.getElementById('changeRows');
+  for (const c of list) if (c.nationName) chgInteracted.add(c.nationName);
+  document.getElementById('changeCount').textContent = list.length ? `本次 ${list.length} 条` : '';
+  const lh = document.getElementById('chgListHint');
+  if (lh) lh.textContent = list.length ? `本次 ${list.length} 条` : '最近 40 条';
+  if (chgLastNations.length) {
+    try { renderChangeSummary(chgLastNations); } catch (e) { console.warn('renderChangeSummary', e); }
+  }
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="4" class="empty">暂无</td></tr>';
+    return;
+  }
+  body.innerHTML = '';
+  for (const c of list) {
+    const tr = document.createElement('tr');
+    const time = new Date(c.time).toLocaleTimeString('zh-CN', { hour12: false });
+    tr.innerHTML = `<td>${time}</td><td>${escapeHtml(c.viewer)}</td><td>${escapeHtml(c.nationName)}</td><td>${escapeHtml(c.change)}</td>`;
+    body.appendChild(tr);
+  }
+}
+
+async function launchGame(restart) {
+  const data = await tauriInvoke('api_game_launch', { restart });
+  if (!data.ok) {
+    if (data.needRestart) {
+      const ok = confirm('游戏正在运行但没有调试端口。\n需要先关闭游戏（未保存的进度会丢失），是否继续？');
+      if (ok) return launchGame(true);
+      return;
+    }
+    alert(data.error || '启动失败');
+  }
+  loadState();
+}
+
+document.getElementById('sendComment').onclick = sendComment;
+document.getElementById('sendGift').onclick = sendGift;
+document.getElementById('mapRefresh').onclick = () => loadMaps(true);
+document.getElementById('mapLoad').onclick = loadMap;
+document.getElementById('sendLike').onclick = async () => {
+  const body = {
+    viewerId: document.getElementById('likeUser').value.trim() || 'mock-user',
+    displayName: document.getElementById('commentName').value.trim() || '观众',
+    count: Number(document.getElementById('likeCount').value) || 1,
+  };
+  await tauriInvoke('api_like', body);
+};
+document.getElementById('commentText').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendComment(); });
+document.getElementById('addGiftRule').onclick = addGiftRule;
+document.getElementById('newGiftId').addEventListener('keydown', (e) => { if (e.key === 'Enter') addGiftRule(); });
+document.getElementById('reconnect').onclick = async () => {
+  await tauriInvoke('api_reconnect');
+  loadState();
+};
+// 看全图：把镜头拉回整张地图，防止手动推镜头后忘了回来
+document.getElementById('viewWorld').onclick = async () => {
+  const btn = document.getElementById('viewWorld');
+  btn.disabled = true;
+  try {
+    const data = await tauriInvoke('api_camera', { kind: 'world', id: 0 });
+    if (data && data.ok === false) alert(data.error || '回全图失败，确认游戏还连着');
+  } catch {
+    alert('回全图失败，确认游戏还连着');
+  } finally {
+    btn.disabled = false;
+  }
+};
+document.getElementById('launchGame').onclick = async () => {
+  if (gameRunning) {
+    await tauriInvoke('api_reconnect');
+    loadState();
+    return;
+  }
+  await launchGame(false);
+};
+document.getElementById('restartGame').onclick = () => {
+  const ok = confirm('将关闭当前游戏并以调试模式重新启动。\n未保存的进度会丢失，是否继续？');
+  if (ok) launchGame(true);
+};
+document.getElementById('startDouyin').onclick = async () => {
+  const roomId = document.getElementById('roomId').value.trim();
+  if (!roomId) return;
+  const cookie = document.getElementById('douyinCookie').value.trim();
+  const host = document.getElementById('douyinHost').value.trim();
+  const btn = document.getElementById('startDouyin');
+  btn.disabled = true;
+  btn.textContent = '连接中…';
+  try {
+    const data = await tauriInvoke('api_douyin_start', { roomId, cookie: cookie || null, host: host || null });
+    if (!data.ok) alert(data.error || '连接失败');
+    else document.getElementById('douyinCookie').value = '';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '连接';
+  }
+  loadState();
+};
+document.getElementById('stopDouyin').onclick = async () => {
+  await tauriInvoke('api_douyin_stop');
+  loadState();
+};
+document.getElementById('saveLikeReward').onclick = async () => {
+  const threshold = Number(document.getElementById('likeThreshold').value);
+  const cooldownSeconds = Number(document.getElementById('likeCooldown').value);
+  const data = await tauriInvoke('api_like_reward', { threshold, cooldownSeconds });
+  if (!data.ok) {
+    alert(data.error || '保存失败');
+    return;
+  }
+  setLikeHint(data.likeReward?.threshold ?? threshold);
+  loadState();
+};
+
+async function loadShell() {
+  try {
+    const data = await tauriInvoke('api_shell');
+    document.getElementById('autostartEnabled').checked = !!data.autostart;
+    document.getElementById('autoStartGame').checked = !!data.autoStartGame;
+  } catch {}
+}
+
+document.getElementById('saveShell').onclick = async () => {
+  const data = await tauriInvoke('api_shell_set', {
+    autostart: document.getElementById('autostartEnabled').checked,
+    autoStartGame: document.getElementById('autoStartGame').checked,
+  });
+  if (!data.ok) {
+    alert(data.error || '保存失败');
+    return;
+  }
+  loadState();
+};
+
+document.getElementById('saveNarrator').onclick = saveNarrator;
+document.getElementById('testNarrator').onclick = testNarrator;
+document.getElementById('narratorBackend').onchange = syncBackendBlocks;
+document.getElementById('ttsProbe').onclick = probeSovits;
+document.getElementById('ttsInstall').onclick = installTts;
+document.getElementById('ttsStart').onclick = () => ttsAction('api_tts_start', '启动语音服务');
+document.getElementById('ttsStop').onclick = () => ttsAction('api_tts_stop', '停止语音服务');
+document.getElementById('ttsCancel').onclick = () => ttsAction('api_tts_cancel', '取消下载');
+document.getElementById('ttsOpen').onclick = () => ttsAction('api_tts_open_dir', '打开目录');
+
+document.getElementById('winMin').onclick = () => tauriInvoke('win_minimize');
+document.getElementById('winMax').onclick = () => tauriInvoke('win_toggle_maximize');
+document.getElementById('winClose').onclick = () => tauriInvoke('win_close');
+
+let stateTimer = null;
+function refreshStateSoon() {
+  if (stateTimer) return;
+  stateTimer = setTimeout(() => { stateTimer = null; loadState(); }, 300);
+}
+
+window.__TAURI__.event.listen('fms-event', (event) => {
+  const item = event.payload;
+  if (!item || !item.id) return;
+  if (!window.__logRendered) { window.__logRendered = true; }
+  const log = document.getElementById('log');
+  log.appendChild(buildItem(item));
+  while (log.children.length > 300) log.removeChild(log.firstChild);
+  log.scrollTop = log.scrollHeight;
+  refreshStateSoon();
+  if (item.kind === 'system') loadGifts();
+  if (item.kind === 'change') loadChanges();
+}).catch((err) => {
+  console.error('FMS: 事件监听注册失败', err);
+});
+
+window.__TAURI__.event.listen('fms-narrate', (event) => {
+  const item = event.payload;
+  if (!item) return;
+  showNarratorBubble(item);
+  refreshStateSoon();
+}).catch((err) => {
+  console.error('FMS: 解说监听注册失败', err);
+});
+
+window.__TAURI__.event.listen('fms-tts', (event) => {
+  if (event.payload) renderTts({ ...(ttsLast || {}), status: event.payload });
+  refreshStateSoon();
+}).catch((err) => {
+  console.error('FMS: 安装进度监听注册失败', err);
+});
+
+/* ---------- 势力盘（主播侧）：名单 / 盘面 ---------- */
+/* 只给前 6 名补人口/国库/军力：每多查一个国家就多一次 CDP 往返，查满整张表会拖慢事件处理。 */
+const BOARD_ROWS = 12;
+const BOARD_DETAIL_ROWS = 6;
+
+function boardNum(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  if (Math.abs(n) >= 100000000) return (n / 100000000).toFixed(1) + ' 亿';
+  if (Math.abs(n) >= 1000000) return (n / 10000).toFixed(1) + ' 万';
+  return n.toLocaleString('zh-CN');
+}
+
+function boardField(detail, keys) {
+  if (!detail || typeof detail !== 'object') return null;
+  for (const k of keys) {
+    if (detail[k] == null) continue;
+    let v = detail[k];
+    if (v && typeof v === 'object') v = v.value ?? v.amount ?? v.current ?? null;
+    if (v != null && typeof v !== 'object') return v;
+  }
+  return null;
+}
+
+function boardColor(c) {
+  if (Array.isArray(c) && c.length >= 3) return `rgb(${c[0] | 0}, ${c[1] | 0}, ${c[2] | 0})`;
+  if (typeof c === 'number' && Number.isFinite(c)) return '#' + (c & 0xffffff).toString(16).padStart(6, '0');
+  if (typeof c === 'string' && c.trim()) return c;
+  return '#b0b6c0';
+}
+
+function boardTabActive() {
+  const active = document.querySelector('[data-view-tab].active');
+  return !!active && active.dataset.viewTab === 'board';
+}
+
+async function loadBoard() {
+  const rows = document.getElementById('boardRows');
+  if (!rows) return;
+
+  let list = [];
+  try {
+    const first = await tauriInvoke('api_board', { limit: BOARD_ROWS, detailIds: [] });
+    list = (first && first.ok && Array.isArray(first.cards)) ? first.cards : [];
+    const ids = list.slice(0, BOARD_DETAIL_ROWS).map((c) => Number(c.id)).filter(Boolean);
+    if (ids.length) {
+      const detailed = await tauriInvoke('api_board', { limit: BOARD_ROWS, detailIds: ids });
+      if (detailed && detailed.ok && Array.isArray(detailed.cards) && detailed.cards.length) {
+        list = detailed.cards;
+      }
+    }
+  } catch {
+    list = [];
+  }
+
+  if (!list.length) {
+    rows.innerHTML = '<tr><td colspan="5" class="empty">读不到盘面（游戏未连接？）</td></tr>';
+    return;
+  }
+
+  const cell = (v) => {
+    const text = boardNum(v);
+    return `<td class="bt-num${text == null ? ' zero' : ''}">${text == null ? '—' : text}</td>`;
+  };
+
+  rows.innerHTML = list.slice(0, BOARD_ROWS).map((c) => {
+    const d = c.detail || null;
+    const pop = boardField(d, ['population', 'pop']);
+    const gold = boardField(d, ['gold', 'treasury', 'money']);
+    const army = boardField(d, ['army', 'military', 'troops']);
+    const title = `${String(c.fullName || c.name || '').replace(/"/g, '')}｜${c.provinceCount} 个省份`;
+    return `<tr data-nation="${Number(c.id) || 0}" title="${title}">` +
+      `<td><span class="bt-dot" style="background:${boardColor(c.color)}"></span>` +
+      `${c.leader ? '<span class="bt-crown">♛</span>' : ''}<span class="bt-name">${escapeHtml(c.name || '无名')}</span></td>` +
+      cell(c.provinceCount) + cell(pop) + cell(gold) + cell(army) + '</tr>';
+  }).join('');
+
+  rows.querySelectorAll('tr[data-nation]').forEach((tr) => {
+    tr.onclick = () => tauriInvoke('api_camera', { kind: 'nation', id: Number(tr.dataset.nation) }).catch(() => {});
+  });
+}
+
+function setupBoardPanel() {
+  const tabs = Array.from(document.querySelectorAll('[data-view-tab]'));
+  const nations = document.getElementById('nations');
+  const wrap = document.getElementById('boardWrap');
+  const hint = document.getElementById('boardHint');
+  if (!tabs.length || !nations || !wrap) return;
+
+  tabs.forEach((tab) => {
+    tab.onclick = () => {
+      tabs.forEach((t) => t.classList.toggle('active', t === tab));
+      const onBoard = tab.dataset.viewTab === 'board';
+      nations.classList.toggle('hidden', onBoard);
+      wrap.classList.toggle('hidden', !onBoard);
+      if (hint) hint.classList.toggle('hidden', onBoard);
+      if (onBoard) loadBoard();
+    };
+  });
+
+  nations.classList.remove('hidden');
+  loadBoard();
+  setInterval(() => { if (boardTabActive()) loadBoard(); }, 4000);
+}
+
+/* ---------- 开战公投（控制台） ---------- */
+function renderVoteTally(v) {
+  const box = document.getElementById('voteTally');
+  const phase = document.getElementById('votePhase');
+  if (!box) return;
+
+  if (!v || !v.voteId) {
+    if (phase) phase.textContent = '未开票';
+    box.innerHTML = '<div class="empty">没有进行中的投票</div>';
+    return;
+  }
+
+  if (phase) phase.textContent = v.active
+    ? `进行中 · 还剩 ${Math.max(0, Math.ceil((v.remainingMs || 0) / 1000))} 秒`
+    : '已结算';
+
+  const choices = Array.isArray(v.choices) ? v.choices.slice().sort((a, b) => (b.votes || 0) - (a.votes || 0)) : [];
+  const max = Math.max(1, ...choices.map((c) => c.votes || 0));
+  const rows = choices.map((c, i) => {
+    const pct = Math.round(((c.votes || 0) / max) * 100);
+    return `<div class="vt-opt"><span class="vt-fill" style="width:${pct}%"></span>` +
+      `<span class="vt-name">${i + 1}. ${escapeHtml(c.name)}</span>` +
+      `<span class="vt-vote">${c.votes || 0} 票</span></div>`;
+  }).join('');
+
+  let note = '';
+  const settled = v.settled || null;
+  if (!v.active && settled) {
+    const cls = settled.applied ? 'good' : (settled.winner ? 'bad' : '');
+    note = `<div class="vt-note ${cls}">${escapeHtml(settled.note || (settled.winner ? `票最多：${settled.winner.name}` : '没人投票'))}</div>`;
+  } else {
+    note = `<div class="vt-note">${escapeHtml(v.attackerName || '')} 下手 · 共 ${v.totalVotes || 0} 票</div>`;
+  }
+
+  box.innerHTML = rows + note;
+}
+
+async function loadVoteTally() {
+  try {
+    renderVoteTally(await tauriInvoke('api_vote_state'));
+  } catch {
+    /* 静默：投票状态读不到不影响其他面板 */
+  }
+}
+
+async function voteAction(cmd, args) {
+  try {
+    const result = await tauriInvoke(cmd, args);
+    if (result && result.ok === false && result.error) {
+      const box = document.getElementById('voteTally');
+      if (box) box.innerHTML = `<div class="vt-note bad">${escapeHtml(result.error)}</div>`;
+    }
+    await loadVoteTally();
+  } catch (err) {
+    console.error('FMS: 投票操作失败', err);
+  }
+}
+
+function setupVotePanel() {
+  const open = document.getElementById('voteOpen');
+  if (!open) return;
+
+  open.onclick = () => {
+    const seconds = Number(document.getElementById('voteSeconds').value) || 60;
+    const limit = Number(document.getElementById('voteLimit').value) || 6;
+    voteAction('api_vote_open', { seconds, limit });
+  };
+  document.getElementById('voteCloseApply').onclick = () => voteAction('api_vote_close', { apply: true });
+  document.getElementById('voteCloseOnly').onclick = () => voteAction('api_vote_close', { apply: false });
+  document.getElementById('voteCancel').onclick = () => voteAction('api_vote_cancel', {});
+
+  loadVoteTally();
+  setInterval(loadVoteTally, 1500);
+}
+
+loadState();
+loadGifts();
+loadChanges();
+loadShell();
+loadMaps();
+loadNarratorConfig();
+setInterval(loadState, 3000);
+setInterval(loadGifts, 10000);
+setupBoardPanel();
+setupVotePanel();
+
+/* ---------- 深空指挥舱：标签页、时间轴、底部状态条 ---------- */
+(function initCockpit() {
+  // 事件流筛选
+  document.querySelectorAll('[data-log-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bar = btn.parentElement;
+      bar.querySelectorAll('[data-log-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+      logFilter = btn.dataset.logTab;
+      renderLog(window.__allEvents || []);
+    });
+  });
+
+  // 势力榜三视图：按省份 / 观众 / 盘面
+  document.querySelectorAll('[data-rank-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bar = btn.parentElement;
+      bar.querySelectorAll('[data-rank-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+      const k = btn.dataset.rankTab;
+      document.getElementById('nations').classList.toggle('hidden', k !== 'rank');
+      document.getElementById('membersWrap').classList.toggle('hidden', k !== 'members');
+      document.getElementById('boardWrap').classList.toggle('hidden', k !== 'board');
+      document.getElementById('boardHint').classList.toggle('hidden', k !== 'rank');
+    });
+  });
+
+  // 本次变动：统计范围切换（互动势力 / 全图）
+  document.querySelectorAll('#chgScope [data-scope]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bar = btn.parentElement;
+      bar.querySelectorAll('[data-scope]').forEach((b) => b.classList.toggle('on', b === btn));
+      chgScope = btn.dataset.scope === 'all' ? 'all' : 'live';
+      if (chgLastNations.length) {
+        try { renderChangeSummary(chgLastNations); } catch (e) { console.warn('renderChangeSummary', e); }
+      }
+    });
+  });
+
+  const TICK_COUNT = 6;      // 0..120 分钟，每格 20 分钟
+  const SPAN = 120 * 60000;
+
+  const fmtHM = (ms) => {
+    const total = Math.max(0, Math.floor(ms / 60000));
+    return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+  };
+
+  function buildTicks() {
+    const box = document.getElementById('tlTicks');
+    if (!box || box.dataset.built === '1') return;
+    box.dataset.built = '1';
+    box.innerHTML = '';
+    for (let i = 0; i <= TICK_COUNT; i++) {
+      const d = document.createElement('div');
+      d.className = 'tl-tick';
+      d.style.left = (i / TICK_COUNT * 100) + '%';
+      d.innerHTML = '<i></i><span></span>';
+      box.appendChild(d);
+    }
+  }
+
+  function renderTimeline() {
+    buildTicks();
+    const started = typeof liveStartedAt === 'number' && liveStartedAt > 0;
+    const elapsed = started ? Date.now() - liveStartedAt : 0;
+    const ticks = document.querySelectorAll('#tlTicks .tl-tick');
+    ticks.forEach((d, i) => {
+      const off = i * 20 * 60000;
+      const lab = d.querySelector('span');
+      if (lab) lab.textContent = started ? fmtHM(off) : '+' + (i * 20) + 'm';
+      d.classList.toggle('on', started && elapsed >= off);
+    });
+    const nowEl = document.getElementById('tlNow');
+    const nowText = document.getElementById('tlNowText');
+    const hint = document.getElementById('tlHint');
+    if (nowText) nowText.textContent = fmtHM(elapsed);
+    if (hint) {
+      hint.textContent = started
+        ? '开播 ' + new Date(liveStartedAt).toLocaleTimeString('zh-CN', { hour12: false }).slice(0, 5) + ' · 每格 20 分钟'
+        : '未开播 · 开播后自动走针';
+    }
+    if (nowEl) {
+      nowEl.style.left = Math.min(100, Math.max(0, elapsed / SPAN * 100)) + '%';
+      nowEl.classList.toggle('hidden', !started);
+    }
+  }
+
+  function syncStatusbar() {
+    const sbStatus = document.getElementById('sbStatus');
+    if (!sbStatus) return;
+    const started = typeof liveStartedAt === 'number' && liveStartedAt > 0;
+    sbStatus.textContent = started ? '进行中' : '未开播';
+    const sbDot = document.getElementById('sbDot');
+    if (sbDot) sbDot.className = 'dot' + (started ? ' on' : '');
+    const copy = (from, to) => {
+      const a = document.getElementById(from);
+      const b = document.getElementById(to);
+      if (a && b) b.textContent = a.textContent;
+    };
+    copy('statViewers', 'sbViewers');
+    copy('statLikes', 'sbLikes');
+    copy('statNations', 'sbNations');
+    const ev = document.getElementById('sbEvents');
+    if (ev) ev.textContent = String((window.__allEvents || []).length);
+    const heroDot = document.getElementById('heroDot');
+    const sideDot = document.getElementById('dot');
+    if (heroDot && sideDot) heroDot.classList.toggle('off', !sideDot.classList.contains('on'));
+    const conn = document.getElementById('connText');
+    const heroConn = document.querySelector('.hero-conn');
+    if (conn && heroConn) heroConn.textContent = conn.textContent.includes('已连接') ? '已连接游戏' : conn.textContent;
+  }
+
+  // 白天 / 黑夜：只换配色，界面结构不动
+  const THEME_KEY = 'fms-theme';
+  function applyTheme(theme) {
+    const t = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    const btn = document.getElementById('themeToggle');
+    if (btn) {
+      const ic = btn.querySelector('.ic');
+      if (ic) ic.textContent = t === 'light' ? '☾' : '☀';
+      btn.title = t === 'light' ? '当前白天，点一下换回黑夜' : '当前黑夜，点一下换到白天';
+    }
+    try { localStorage.setItem(THEME_KEY, t); } catch {}
+  }
+  const themeBtn = document.getElementById('themeToggle');
+  if (themeBtn) {
+    themeBtn.onclick = () => {
+      applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    };
+  }
+  applyTheme(document.documentElement.dataset.theme || 'dark');
+
+  setInterval(renderTimeline, 1000);
+  setInterval(syncStatusbar, 1200);
+  renderTimeline();
+  syncStatusbar();
+})();
+</script>
+</body>
+</html>

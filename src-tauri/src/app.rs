@@ -209,6 +209,8 @@ fn create_main_window(app: &AppHandle) -> Result<(), String> {
         .background_color(Color(245, 246, 248, 255))
         .data_directory(webview_data_dir())
         .initialization_script(SHELL_SCRIPT)
+        // 解说的音效是程序自动播的，没有用户点击，必须关掉自动播放限制
+        .additional_browser_args("--autoplay-policy=no-user-gesture-required")
         // 页面渲染完成前不显示窗口，避免看到未绘制的黑底
         .visible(false)
         .on_page_load(|w, payload| {
@@ -274,8 +276,47 @@ pub(crate) fn open_overlay(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn open_gifts(app: &AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("gifts") {
+/// 解说字幕条：贴在屏幕底部居中的一条透明窗，给 OBS 当「低三分之一」字幕用。
+/// 鼠标穿透——它压在游戏画面上，不能妨碍操作。
+pub(crate) fn open_subtitle(app: &AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("subtitle") {
+        let _ = w.show();
+        return Ok(());
+    }
+    const BAR_W: f64 = 1100.0;
+    const BAR_H: f64 = 160.0;
+    let icon = Image::from_bytes(WINDOW_ICON).map_err(|e| e.to_string())?;
+    let window = WebviewWindowBuilder::new(app, "subtitle", WebviewUrl::App("subtitle.html".into()))
+        .title("解说字幕条")
+        .icon(icon).map_err(|e| e.to_string())?
+        .inner_size(BAR_W, BAR_H)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .shadow(false)
+        .data_directory(webview_data_dir())
+        .additional_browser_args("--autoplay-policy=no-user-gesture-required")
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = window.set_ignore_cursor_events(true);
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let area = monitor.work_area();
+        let scale = monitor.scale_factor();
+        let w = (BAR_W * scale).round() as i32;
+        let h = (BAR_H * scale).round() as i32;
+        let gap = (36.0 * scale).round() as i32;
+        let x = area.position.x + (area.size.width as i32 - w) / 2;
+        let y = area.position.y + area.size.height as i32 - h - gap;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    let _ = window.show();
+    Ok(())
+}
+
+pub(crate) fn open_gifts(app: &AppHandle) -> Result<(), String> {    if let Some(w) = app.get_webview_window("gifts") {
         let _ = w.show();
         return Ok(());
     }
@@ -467,6 +508,8 @@ fn run_inner(config_path: Option<PathBuf>) -> Result<(), String> {
             crate::cmd::win_set_size,
             crate::cmd::overlay_open,
             crate::cmd::overlay_close,
+            crate::cmd::subtitle_open,
+            crate::cmd::subtitle_close,
             crate::cmd::gifts_open,
             crate::cmd::gifts_close,
             crate::cmd::board_open,

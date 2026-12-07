@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>解说字幕条</title>
+<link rel="stylesheet" href="fonts/misans.css" />
+<style>
+  @font-face {
+    font-family: "SmileySans";
+    src: url("fonts/SmileySans-Oblique.woff2") format("woff2");
+    font-display: swap;
+  }
+
+  html, body {
+    margin: 0; height: 100%;
+    background: transparent;
+    overflow: hidden;
+    user-select: none; -webkit-user-select: none;
+    font-family: MiSans, "Microsoft YaHei", sans-serif;
+  }
+  body { display: flex; align-items: flex-end; justify-content: center; }
+
+  #bar {
+    --tone: #E0664B;
+    position: relative;
+    display: flex; align-items: center; gap: 18px;
+    width: min(980px, 94%);
+    padding: 14px 24px 15px 24px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(16, 12, 10, .90), rgba(9, 7, 6, .95));
+    border: 1px solid rgba(224, 102, 75, .30);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, .52), inset 0 0 0 1px rgba(255, 255, 255, .05);
+    opacity: 0; transform: translateY(16px) scale(.985);
+    transition: opacity .26s ease, transform .34s cubic-bezier(.2, .9, .2, 1);
+    will-change: opacity, transform;
+  }
+  #bar.show { opacity: 1; transform: none; }
+  /* 朱砂竖条：一条就够，多了像装饰而不是字幕 */
+  #bar::before {
+    content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 4px;
+    border-radius: 2px; background: var(--tone);
+    box-shadow: 0 0 18px var(--tone);
+  }
+
+  .tag {
+    font-family: SmileySans, MiSans, sans-serif;
+    font-size: 12px; letter-spacing: .3em; text-indent: .3em;
+    color: var(--tone);
+    margin-bottom: 5px;
+    opacity: .95;
+  }
+
+  .body { flex: 1 1 auto; min-width: 0; }
+  .text {
+    font-family: SmileySans, MiSans, sans-serif;
+    font-size: 30px; line-height: 1.3; letter-spacing: .01em;
+    color: #FFF6F0;
+    text-shadow: 0 2px 16px rgba(0, 0, 0, .65);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .meta {
+    margin-top: 6px;
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11.5px; letter-spacing: .14em;
+    color: rgba(255, 246, 240, .52);
+  }
+  .meta .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 10px var(--tone); }
+  .meta .focus { color: rgba(255, 246, 240, .74); }
+
+  html[data-tone="toast"] #bar { background: linear-gradient(180deg, rgba(12, 12, 12, .9), rgba(8, 8, 8, .95)); }
+</style>
+</head>
+<body>
+<div id="bar">
+  <div class="body">
+    <div class="tag" id="tag">解说 · 战报</div>
+    <div class="text" id="text"></div>
+    <div class="meta">
+      <span class="dot"></span>
+      <span id="metaLabel">实时战报</span>
+      <span class="focus" id="focus"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+const TONE_COLOR = { war: '#E0664B', rise: '#D9A24A', fall: '#9E3A2C', test: '#E0664B' };
+const TONE_LABEL = { war: '战报', rise: '新局', fall: '讣告', test: '试听' };
+const HOLD_MS = 7200;
+
+const bar = document.getElementById('bar');
+const textEl = document.getElementById('text');
+const tagEl = document.getElementById('tag');
+const metaEl = document.getElementById('metaLabel');
+const focusEl = document.getElementById('focus');
+
+let hideTimer = 0;
+let lastId = '';
+
+function show(item) {
+  if (!item || !item.text) return;
+  const fx = item.fx || (item.kind === 'test' ? 'test' : '');
+  if (!fx) return;                 // 只有震撼级才上字幕，普通快讯留给右侧气泡
+  if (item.id && item.id === lastId) return;
+  lastId = item.id || '';
+
+  const tone = TONE_COLOR[fx] ? fx : 'war';
+  bar.style.setProperty('--tone', TONE_COLOR[tone]);
+  tagEl.textContent = `解说 · ${TONE_LABEL[tone] || '战报'}`;
+  metaEl.textContent = item.focus ? '镜头已切至' : (fx === 'test' ? '试听样本' : '实时战报');
+  focusEl.textContent = item.focus || '';
+  textEl.textContent = item.text;
+
+  // 先落位再入场：连续两条时先淡出，避免文字硬切
+  bar.classList.remove('show');
+  clearTimeout(hideTimer);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    bar.classList.add('show');
+    hideTimer = setTimeout(() => bar.classList.remove('show'), HOLD_MS);
+  }));
+}
+
+window.__TAURI__.event.listen('fms-narrate', (event) => show(event.payload))
+  .catch((err) => console.error('FMS: 字幕条监听失败', err));
+</script>
+</body>
+</html>

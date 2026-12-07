@@ -670,6 +670,21 @@
   .narrator-bubble[data-tone="epic"] { border-left-color: var(--gold); border-color: rgba(224, 102, 75, .3); }
   .narrator-bubble[data-tone="epic"] .nb-title { color: var(--gold); }
 
+  /* 震撼级：气泡整体抬一档，主播扫一眼就知道这条要重点讲 */
+  .narrator-bubble.nb-headline {
+    border-left-width: 4px;
+    border-color: rgba(224, 102, 75, .42);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, .52), 0 0 0 1px rgba(224, 102, 75, .16);
+  }
+  .narrator-bubble.nb-headline .nb-title::after {
+    content: "头条"; margin-left: 7px; padding: 1px 5px;
+    font-size: 9px; font-weight: 700; letter-spacing: .1em;
+    color: #FFF6F0; background: rgba(168, 53, 42, .92); border-radius: 3px;
+    vertical-align: 1px;
+  }
+  .nb-focus { margin-top: 5px; font-size: 10.5px; letter-spacing: .08em; color: rgba(224, 102, 75, .82); }
+  .nb-focus:empty { display: none; }
+
   /* ============================================================
      白天主题：同一套结构，换成浅底深字
      只覆盖颜色，不动布局；切到白天不会跳版
@@ -1444,6 +1459,7 @@
             <div class="row mt">
               <button class="btn primary grow" id="saveNarrator">保存</button>
               <button class="btn" id="testNarrator">试听</button>
+              <button class="btn" id="toggleSubtitle" title="给 OBS 捕捉的底部字幕条（鼠标穿透，不影响点游戏）">字幕条</button>
             </div>
 
             <div class="hint mt" id="narratorHint">声音从本机扬声器播出，OBS 抓桌面音频即可进直播。</div>
@@ -1512,6 +1528,7 @@
     <span class="nb-time" id="nbTime"></span>
   </div>
   <div class="nb-text" id="nbText"></div>
+  <div class="nb-focus" id="nbFocus"></div>
 </div>
 
 
@@ -2020,6 +2037,9 @@ function showNarratorBubble(item) {
   document.getElementById('nbText').textContent = item.text || '';
   document.getElementById('nbTime').textContent = narratorClock(item.time);
   box.dataset.tone = item.tone || 'calm';
+  // 震撼级再多一个标记：气泡左上加一枚「头条」小角标，主播一眼知道这条要重点讲
+  box.classList.toggle('nb-headline', (item.tier || 0) >= 2);
+  document.getElementById('nbFocus').textContent = item.focus ? `镜头 · ${item.focus}` : '';
   box.classList.remove('hidden');
   if (narratorBubbleTimer) clearTimeout(narratorBubbleTimer);
   const hold = Math.min(24000, Math.max(6000, (item.text || '').length * 240));
@@ -2648,10 +2668,89 @@ window.__TAURI__.event.listen('fms-event', (event) => {
   console.error('FMS: 事件监听注册失败', err);
 });
 
+/* ---------- 解说节目效果：转场音效（纯合成，不依赖音频文件） ----------
+   战鼓用「低频下坠 + 噪声冲击」合成，讣告用下行双音，新局用上行双音。
+   全部走 WebAudio，OBS 抓桌面音频时和解说语音一起进直播。 */
+let stingerCtx = null;
+function stingerAudio() {
+  try {
+    if (!stingerCtx) stingerCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (stingerCtx.state === 'suspended') stingerCtx.resume().catch(() => {});
+    return stingerCtx;
+  } catch { return null; }
+}
+
+function sfxTone(ctx, at, freq, dur, gain, type = 'sine') {
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, at);
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, at);
+  env.gain.exponentialRampToValueAtTime(gain, at + 0.02);
+  env.gain.exponentialRampToValueAtTime(0.0008, at + dur);
+  osc.connect(env).connect(ctx.destination);
+  osc.start(at); osc.stop(at + dur + 0.05);
+}
+
+function playStinger(fx) {
+  const ctx = stingerAudio();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (fx === 'war') {
+    // 战鼓：120Hz 掉到 46Hz 的一记闷响
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(120, t);
+    osc.frequency.exponentialRampToValueAtTime(46, t + 0.55);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.85, t + 0.02);
+    env.gain.exponentialRampToValueAtTime(0.0008, t + 0.7);
+    osc.connect(env).connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.75);
+    // 一层短噪声当鼓皮
+    const len = Math.floor(ctx.sampleRate * 0.22);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 1500;
+    const ng = ctx.createGain(); ng.gain.value = 0.26;
+    src.connect(lp).connect(ng).connect(ctx.destination);
+    src.start(t);
+  } else if (fx === 'fall') {
+    sfxTone(ctx, t, 392, 0.5, 0.22, 'triangle');
+    sfxTone(ctx, t + 0.18, 294, 0.75, 0.2, 'triangle');
+  } else {
+    sfxTone(ctx, t, 330, 0.4, 0.2, 'triangle');
+    sfxTone(ctx, t + 0.14, 494, 0.7, 0.18, 'triangle');
+  }
+}
+
+/* 字幕条开关：开一次记住，按窗口是否在来自行切换 */
+const subtitleBtn = document.getElementById('toggleSubtitle');
+subtitleBtn?.addEventListener('click', async () => {
+  const opened = subtitleBtn.dataset.on === '1';
+  subtitleBtn.disabled = true;
+  try {
+    await tauriInvoke(opened ? 'subtitle_close' : 'subtitle_open');
+    subtitleBtn.dataset.on = opened ? '0' : '1';
+    subtitleBtn.classList.toggle('primary', !opened);
+    subtitleBtn.textContent = opened ? '字幕条' : '字幕条 · 开';
+  } catch (e) {
+    console.error('FMS: 字幕条切换失败', e);
+  }
+  subtitleBtn.disabled = false;
+});
+
 window.__TAURI__.event.listen('fms-narrate', (event) => {
   const item = event.payload;
   if (!item) return;
   showNarratorBubble(item);
+  if ((item.tier || 0) >= 2 && item.fx) playStinger(item.fx);
+  else if (item.kind === 'test') playStinger('war');   // 试听时也走一遍，方便调音量
   refreshStateSoon();
 }).catch((err) => {
   console.error('FMS: 解说监听注册失败', err);

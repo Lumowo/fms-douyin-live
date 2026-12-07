@@ -356,7 +356,7 @@ fn is_visible_action(action: &str) -> bool {
 /// 观众动作的镜头联动：切过去看一眼，停留 `AUTO_RETURN_MS` 后自动回全景。
 ///
 /// 票号机制：期间来了新动作，旧票作废，不会把新镜头提前拉回全景。
-fn focus_then_return(state: Arc<AppState>, kind: &'static str, id: u64) {
+pub(crate) fn focus_then_return(state: Arc<AppState>, kind: &'static str, id: u64) {
     let ticket = crate::world::camera::new_ticket();
     tokio::spawn(async move {
         // 镜头接口不可用时会自己失败返回，不影响主流程
@@ -369,6 +369,11 @@ fn focus_then_return(state: Arc<AppState>, kind: &'static str, id: u64) {
             let _ = crate::world::camera::center(&state.game.bridge).await;
         }
     });
+}
+
+/// 解说联动：震撼级事件把镜头切到当事势力（和礼物动作共用同一套票号与自动回位）。
+pub(crate) fn focus_nation(state: Arc<AppState>, nation_id: u64) {
+    focus_then_return(state, "nation", nation_id);
 }
 
 /// 观众动作的「直播口播稿」：事实交给事件流，这一句专门给解说员念。

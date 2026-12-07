@@ -80,6 +80,12 @@ pub struct NarrateItem {
     /// 重要度 0/1/2，决定插队、间隔与丢弃顺序
     #[serde(default)]
     pub tier: u8,
+    /// 节目效果标记：war / rise / fall（空表示不触发音效与字幕条）
+    #[serde(default)]
+    pub fx: String,
+    /// 镜头聚焦到的势力名（字幕条的落款）
+    #[serde(default)]
+    pub focus: String,
 }
 
 #[derive(Default)]
@@ -330,6 +336,9 @@ fn build_event_item(rt: &mut NarratorRuntime, event: &Value) -> Option<NarrateIt
         source: kind,
         time: now_ms(),
         tier,
+        // 只有震撼级才配音效与字幕条：满屏弹字幕等于没有字幕
+        fx: if tier >= 2 { tone.to_string() } else { String::new() },
+        focus: String::new(),
     })
 }
 
@@ -588,6 +597,8 @@ async fn tick(state: &Arc<AppState>) {
                     source: String::new(),
                     time: now_ms(),
                     tier: 0,
+                    fx: String::new(),
+                    focus: String::new(),
                 };
                 {
                     let mut rt = state.narrator.lock().unwrap();
@@ -608,8 +619,53 @@ async fn tick(state: &Arc<AppState>) {
     }
 }
 
+/// 从解说词里认出「这条新闻说的是哪个势力」，用来切镜头。
+///
+/// 事件文本是游戏本地化的自然语言（「魏国向蜀国宣战」），没有 id，只能拿势力名去比；
+/// 取文中**最后出现**的那个名字——宣战、灭国这类句子里，被动作的一方才是看点。
+async fn resolve_focus(state: &Arc<AppState>, text: &str) -> Option<(String, u64)> {
+    let cards = state.board.cards(&state.game.bridge, 0, &[]).await.ok()?;
+    let names: Vec<(String, String, u64)> = cards
+        .into_iter()
+        .filter(|card| !card.name.is_empty() && card.id != 0)
+        .map(|card| (card.name, card.full_name, card.id))
+        .collect();
+    pick_focus(text, &names)
+}
+
+/// 纯匹配逻辑（与游戏连接解耦，方便单测）：`names` 是 (短名, 全名, id)。
+fn pick_focus(text: &str, names: &[(String, String, u64)]) -> Option<(String, u64)> {
+    let mut best: Option<(usize, usize, String, u64)> = None; // (位置, 名字长度, 名字, id)
+    for (name, full_name, id) in names {
+        for needle in [full_name.as_str(), name.as_str()] {
+            if needle.is_empty() {
+                continue;
+            }
+            let Some(pos) = text.rfind(needle) else { continue };
+            // 靠后的优先；同一位置时更长的名字优先（别让「魏」抢了「魏国」）
+            let better = match &best {
+                None => true,
+                Some((best_pos, best_len, _, _)) => {
+                    pos > *best_pos || (pos == *best_pos && needle.len() > *best_len)
+                }
+            };
+            if better {
+                best = Some((pos, needle.len(), name.clone(), *id));
+            }
+        }
+    }
+    best.map(|(_, _, name, id)| (name, id))
+}
+
 /// 推送到前端并（可选）语音播报。调用前 `speaking` 已置为 true。
-async fn announce(state: &Arc<AppState>, cfg: &NarratorConfig, item: NarrateItem) {
+async fn announce(state: &Arc<AppState>, cfg: &NarratorConfig, mut item: NarrateItem) {
+    // 震撼级事件的三件套之一：先把镜头推到当事势力，观众才看得见「哪儿出事了」
+    if item.tier >= 2 && cfg.focus_on_event {
+        if let Some((name, id)) = resolve_focus(state, &item.text).await {
+            item.focus = name;
+            crate::live::focus_nation(state.clone(), id);
+        }
+    }
     {
         let mut rt = state.narrator.lock().unwrap();
         rt.items.push_back(item.clone());
@@ -664,6 +720,8 @@ pub async fn preview(state: &Arc<AppState>, text: String) -> Result<NarrateItem,
         source: String::new(),
         time: now_ms(),
         tier: 2,
+        fx: String::new(),
+        focus: String::new(),
     };
     {
         let mut rt = state.narrator.lock().unwrap();
@@ -704,6 +762,8 @@ pub fn queue_viewer(state: &Arc<AppState>, text: String, tone: &str) -> bool {
         source: "viewer".to_string(),
         time: now_ms(),
         tier: 2,
+        fx: String::new(),
+        focus: String::new(),
     };
     let mut rt = state.narrator.lock().unwrap();
     // 插到队头：观众刚花了钱，不能排在贸易协定后面
@@ -767,6 +827,8 @@ mod tests {
             source: source.to_string(),
             time: 0,
             tier,
+            fx: String::new(),
+            focus: String::new(),
         };
         let mut q: VecDeque<NarrateItem> = VecDeque::new();
         enqueue(&mut q, mk("trade", 0, "trade_agreement_signed"));
@@ -876,5 +938,22 @@ mod variant_tests {
         assert!(texts[0].contains("218年3月12日"));
         assert!(texts[0].contains("7"));
         assert!(texts[0].contains("魏国"));
+    }
+
+    #[test]
+    fn 镜头对准句子里最后提到的势力() {
+        let names = vec![
+            ("魏国".to_string(), "大魏".to_string(), 1u64),
+            ("蜀国".to_string(), "季汉".to_string(), 2u64),
+            ("吴国".to_string(), "东吴".to_string(), 3u64),
+        ];
+        // 宣战：被宣的一方才有看点
+        assert_eq!(pick_focus("魏国向蜀国宣战。", &names).map(|v| v.1), Some(2));
+        // 灭国：亡的那个
+        assert_eq!(pick_focus("吴国攻灭蜀国。", &names).map(|v| v.1), Some(2));
+        // 没提名字就不切镜头
+        assert!(pick_focus("一支无名军队越过了边境。", &names).is_none());
+        // 全名也算命中
+        assert_eq!(pick_focus("东吴宣布中立。", &names).map(|v| v.1), Some(3));
     }
 }
