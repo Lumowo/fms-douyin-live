@@ -606,6 +606,28 @@
   }
   textarea { height: auto; min-height: 70px; padding: 9px 11px; line-height: 1.5; resize: vertical; }
   select { cursor: pointer; }
+  /* 勾选框别继承文本框的满宽/32px 高，否则会被拉成一个竖条 */
+  input[type="checkbox"] {
+    width: 14px; height: 14px; flex: 0 0 auto; padding: 0; margin: 0;
+    background: none; border: none; border-radius: 3px;
+    accent-color: var(--accent, #e0664b); cursor: pointer;
+  }
+  label.chk {
+    display: inline-flex; align-items: center; gap: 7px;
+    margin: 0; font-size: 12px; color: var(--text-2); letter-spacing: .01em; cursor: pointer;
+  }
+  .type-list { display: flex; flex-direction: column; gap: 9px; }
+  .type-group {
+    padding: 8px 10px 9px; border-radius: 10px;
+    background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .07);
+  }
+  html[data-theme="light"] .type-group { background: rgba(92, 74, 49, .035); border-color: rgba(92, 74, 49, .1); }
+  .type-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .type-head .name { font-size: 11.5px; font-weight: 600; color: var(--text-2); letter-spacing: .06em; }
+  .type-head .count { font-size: 10.5px; color: var(--dim); margin-left: auto; }
+  .type-head label.chk { font-size: 11px; color: var(--dim); }
+  .type-items { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 8px; }
+  @media (max-width: 720px) { .type-items { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .row { display: flex; gap: 12px; align-items: flex-end; }
   .row .grow { flex: 1 1 auto; min-width: 0; }
   .mt { margin-top: 12px; }
@@ -1386,13 +1408,13 @@
             <div class="hint mt">震撼级事件（宣战、灭国）会插到队头，不等满间隔就开口；同类事件连刷只念一条。</div>
 
             <div class="sub-title mt">播报哪些内容</div>
-            <div class="row" style="gap:16px;flex-wrap:wrap">
-              <label style="display:flex;align-items:center;gap:6px"><input id="groupWar" type="checkbox" style="width:auto" checked /> 军事冲突</label>
-              <label style="display:flex;align-items:center;gap:6px"><input id="groupDiplomacy" type="checkbox" style="width:auto" checked /> 外交纵横</label>
-              <label style="display:flex;align-items:center;gap:6px"><input id="groupDomestic" type="checkbox" style="width:auto" checked /> 朝堂内政</label>
-              <label style="display:flex;align-items:center;gap:6px"><input id="groupViewer" type="checkbox" style="width:auto" checked /> 观众互动</label>
+            <div class="type-list" id="typeList"></div>
+            <div class="row mt" style="gap:8px;align-items:center">
+              <button class="btn sm" id="typeAll" type="button">全选</button>
+              <button class="btn sm" id="typeNone" type="button">全不选</button>
+              <span class="hint" id="typeCount" style="margin:0"></span>
             </div>
-            <div class="hint">军事＝宣战/停战/围城/灭国/内乱；外交＝同盟/附庸/贸易；朝堂＝改朝换代/变法/君主更迭；观众互动＝进场欢迎与礼物播报。四类全关则只念宏观局势。</div>
+            <div class="hint">勾了才念，没勾的一律不播（镜头、字幕、音效也都不触发）；全不勾就只剩宏观局势播报。</div>
 
             <label class="mt">语音引擎</label>
             <select id="narratorBackend">
@@ -2102,6 +2124,102 @@ function syncBackendBlocks() {
   document.getElementById('sovitsBlock').style.display = backend === 'sovits' ? '' : 'none';
 }
 
+// 可播事件清单：分组只是方便找，勾的是具体事件
+const NARRATE_TYPES = [
+  {
+    name: '军事冲突',
+    items: [
+      { key: 'war_declared', label: '宣战' },
+      { key: 'war_ended', label: '停战' },
+      { key: 'peace_settled', label: '议和' },
+      { key: 'capital_fallen', label: '国都陷落' },
+      { key: 'capital_fall_civil_war', label: '内战国都' },
+      { key: 'nation_destroyed', label: '灭国' },
+      { key: 'rebellion_started', label: '叛乱' },
+      { key: 'civil_war_started', label: '内战' },
+      { key: 'vassal_rebellion_started', label: '附庸叛乱' },
+    ],
+  },
+  {
+    name: '外交纵横',
+    items: [
+      { key: 'alliance_formed', label: '结盟' },
+      { key: 'alliance_dissolved', label: '同盟破裂' },
+      { key: 'vassal_established', label: '附庸' },
+      { key: 'trade_agreement_signed', label: '贸易' },
+    ],
+  },
+  {
+    name: '朝堂内政',
+    items: [
+      { key: 'dynasty_changed', label: '改朝换代' },
+      { key: 'state_reformed', label: '变法' },
+      { key: 'election_held', label: '大选' },
+      { key: 'leader_died', label: '君主去世' },
+      { key: 'leader_appointed', label: '新君即位' },
+      { key: 'nation_founded', label: '建国' },
+      { key: 'nation_restored', label: '复国' },
+      { key: 'family_fate', label: '家族命运' },
+    ],
+  },
+  {
+    name: '观众互动',
+    items: [{ key: 'viewer', label: '进场 / 礼物' }],
+  },
+];
+
+function renderTypeList() {
+  const box = document.getElementById('typeList');
+  if (!box) return;
+  box.innerHTML = NARRATE_TYPES.map((group) => `
+    <div class="type-group" data-group="${group.name}">
+      <div class="type-head">
+        <span class="name">${group.name}</span>
+        <span class="count">${group.items.length} 项</span>
+        <label class="chk"><input type="checkbox" data-group-all="${group.name}" checked /> 整组</label>
+      </div>
+      <div class="type-items">
+        ${group.items.map((it) => `
+          <label class="chk"><input type="checkbox" id="type_${it.key}" checked /><span>${it.label}</span></label>
+        `).join('')}
+      </div>
+    </div>
+  `).join('');
+  box.querySelectorAll('input[data-group-all]').forEach((master) => {
+    master.addEventListener('change', () => {
+      const group = NARRATE_TYPES.find((g) => g.name === master.dataset.groupAll);
+      group.items.forEach((it) => {
+        const el = document.getElementById(`type_${it.key}`);
+        if (el) el.checked = master.checked;
+      });
+      syncTypeGroups();
+    });
+  });
+  box.querySelectorAll('input[id^="type_"]').forEach((el) => el.addEventListener('change', syncTypeGroups));
+  syncTypeGroups();
+}
+
+/** 整组勾选框跟着组内明细变化，并更新计数 */
+function syncTypeGroups() {
+  let total = 0;
+  let picked = 0;
+  NARRATE_TYPES.forEach((group) => {
+    const boxes = group.items.map((it) => document.getElementById(`type_${it.key}`)).filter(Boolean);
+    const on = boxes.filter((b) => b.checked).length;
+    total += boxes.length;
+    picked += on;
+    const master = document.querySelector(`input[data-group-all="${group.name}"]`);
+    if (master) {
+      master.checked = on === boxes.length && boxes.length > 0;
+      master.indeterminate = on > 0 && on < boxes.length;
+    }
+    const head = master?.closest('.type-head')?.querySelector('.count');
+    if (head) head.textContent = `${on} / ${boxes.length}`;
+  });
+  const count = document.getElementById('typeCount');
+  if (count) count.textContent = `已勾 ${picked} / ${total} 项`;
+}
+
 function applyNarratorConfig(cfg) {
   if (!cfg) return;
   document.getElementById('narratorEnabled').checked = !!cfg.enabled;
@@ -2113,11 +2231,16 @@ function applyNarratorConfig(cfg) {
   document.getElementById('narratorSpeed').value = String(cfg.speed ?? 1);
   document.getElementById('narratorLevel').value = cfg.narrateLevel || 'important';
   {
-    const groups = Array.isArray(cfg.narrateGroups) && cfg.narrateGroups.length ? cfg.narrateGroups : ['war', 'diplomacy', 'domestic', 'viewer'];
-    document.getElementById('groupWar').checked = groups.includes('war');
-    document.getElementById('groupDiplomacy').checked = groups.includes('diplomacy');
-    document.getElementById('groupDomestic').checked = groups.includes('domestic');
-    document.getElementById('groupViewer').checked = groups.includes('viewer');
+    const picked = Array.isArray(cfg.narrateTypes) && cfg.narrateTypes.length
+      ? cfg.narrateTypes
+      : NARRATE_TYPES.flatMap((g) => g.items.map((it) => it.key));
+    NARRATE_TYPES.forEach((group) => {
+      group.items.forEach((it) => {
+        const box = document.getElementById(`type_${it.key}`);
+        if (box) box.checked = picked.includes(it.key);
+      });
+    });
+    syncTypeGroups();
   }
   document.getElementById('narratorBackend').value = cfg.ttsBackend || 'edge';
   document.getElementById('narratorEdgeVoice').value = cfg.edgeVoice || 'zh-CN-YunxiNeural';
@@ -2153,9 +2276,9 @@ async function saveNarrator() {
     idleInterval: Number(document.getElementById('narratorIdle').value),
     eventGap: Number(document.getElementById('narratorGap').value),
     narrateLevel: document.getElementById('narratorLevel').value,
-    narrateGroups: ['war', 'diplomacy', 'domestic', 'viewer'].filter((name) =>
-      document.getElementById(`group${name[0].toUpperCase()}${name.slice(1)}`)?.checked
-    ),
+    narrateTypes: NARRATE_TYPES.flatMap((g) => g.items
+      .filter((it) => document.getElementById(`type_${it.key}`)?.checked)
+      .map((it) => it.key)),
     ttsBackend: document.getElementById('narratorBackend').value,
     edgeVoice: document.getElementById('narratorEdgeVoice').value,
     ttsFallback: document.getElementById('narratorFallback').checked,
@@ -2658,6 +2781,15 @@ document.getElementById('saveShell').onclick = async () => {
   loadState();
 };
 
+renderTypeList();
+document.getElementById('typeAll').onclick = () => {
+  document.querySelectorAll('#typeList input[type="checkbox"]').forEach((el) => { el.checked = true; });
+  syncTypeGroups();
+};
+document.getElementById('typeNone').onclick = () => {
+  document.querySelectorAll('#typeList input[type="checkbox"]').forEach((el) => { el.checked = false; });
+  syncTypeGroups();
+};
 document.getElementById('saveNarrator').onclick = saveNarrator;
 document.getElementById('testNarrator').onclick = testNarrator;
 document.getElementById('narratorBackend').onchange = syncBackendBlocks;

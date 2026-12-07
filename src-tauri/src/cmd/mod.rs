@@ -641,7 +641,7 @@ pub async fn api_narrator_set(
     macro_interval: Option<f64>,
     event_gap: Option<f64>,
     narrate_level: Option<String>,
-    narrate_groups: Option<Vec<String>>,
+    narrate_types: Option<Vec<String>>,
     idle_interval: Option<f64>,
     focus_on_event: Option<bool>,
     tts_backend: Option<String>,
@@ -688,14 +688,15 @@ pub async fn api_narrator_set(
                     n.narrate_level = key;
                 }
             }
-            if let Some(groups) = &narrate_groups {
-                // 只认这四个键；全空就当「都不播」，让主播的取消勾选真的生效
-                let cleaned: Vec<String> = groups
+            if let Some(types) = &narrate_types {
+                // 只认白名单里的事件键 + viewer；全空就当「事件一条都不播」，让取消勾选真的生效
+                let allowed = crate::show::narrator::default_types();
+                let cleaned: Vec<String> = types
                     .iter()
-                    .map(|g| g.trim().to_ascii_lowercase())
-                    .filter(|g| matches!(g.as_str(), "war" | "diplomacy" | "domestic" | "viewer"))
+                    .map(|t| t.trim().to_ascii_lowercase())
+                    .filter(|t| allowed.iter().any(|a| a == t))
                     .collect();
-                n.narrate_groups = cleaned;
+                n.narrate_types = cleaned;
             }
             if let Some(v) = idle_interval {
                 n.idle_interval = v.round().max(0.0) as u64;

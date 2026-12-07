@@ -235,32 +235,33 @@ const SAME_KIND_WINDOW_MS: i64 = 6000;
 /// 每种事件的 3 种开场说法：同一件事反复发生时换着说，直播里才不会像复读机。
 /// 空串表示直接念事件原文（有的原文本身够有气势，不必再加前缀）。
 fn prefix_variants(kind: &str) -> &'static [&'static str] {
+    // 每条开场都得是能独立站住的短句：带主语，自己收句号。
+    // 半句「里面先炸了，」接事件名，听着像从别处切过来的。
     match kind {
-        "war_declared" => &["战火燃起，", "刀兵相见了，", "又一场大战开场，"],
-        "war_ended" => &["战事收尾，", "烽火暂歇，", "一场大战落幕，"],
-        "peace_settled" => &["战事平息，", "双方握手言和，", "刀枪入库，"],
+        "war_declared" => &["战火燃起。", "刀兵相见。", "又一场大战开场。"],
+        "war_ended" => &["战事收尾。", "烽火暂歇。", "一场大战落幕。"],
+        "peace_settled" => &["战事平息。", "双方握手言和。", "刀枪入库。"],
         "capital_fallen" | "capital_fall_civil_war" => {
-            &["国都陷落，", "都城破了，", "王城易手，"]
+            &["国都陷落。", "都城破了。", "王城易手。"]
         }
-        "nation_destroyed" => &["又一国亡了，", "地图上少了一个名字，", "灭国之祸，"],
-        "nation_founded" | "nation_restored" => &["新国崛起，", "乱世又多一面旗，", "有国新立，"],
+        "nation_destroyed" => &["又一国亡了。", "地图上少了一个名字。", "灭国之祸来了。"],
+        "nation_founded" | "nation_restored" => &["新国崛起。", "乱世又多一面旗。", "有国新立。"],
         "rebellion_started" | "civil_war_started" | "vassal_rebellion_started" => {
-            &["内乱又起，", "里面先炸了，", "后院起火，"]
+            &["内乱又起。", "后院起火了。", "这个国家自己先炸了。"]
         }
-        "leader_died" => &["君主陨落，", "王座空了，", "一代人走了，"],
-        "leader_appointed" => &["新君上位，", "权柄易手，", "换人了，"],
-        "alliance_formed" => &["同盟缔结，", "两家结盟了，", "握手成盟，"],
-        "alliance_dissolved" => &["同盟破裂，", "盟友翻脸，", "盟约撕了，"],
-        "vassal_established" => &["一方低头，", "附庸关系定了，", "有人认了大哥，"],
-        "state_reformed" => &["变法了，", "制度改了，", "国体更新，"],
-        "dynasty_changed" => &["改朝换代，", "换了个天下，", "旧朝落幕，"],
-        "election_held" => &["大选开锣，", "投票结束，", "选出来了，"],
-        "family_fate" => &["家族沉浮，", "门第有事，", "世家恩怨，"],
-        "trade_agreement_signed" => &["商路打通，", "两边签了贸易协定，", "生意做成了，"],
-        _ => &["", "消息传来，", "前线急报，"],
+        "leader_died" => &["君主陨落。", "王座空了。", "一代人走了。"],
+        "leader_appointed" => &["新君上位。", "权柄易手。", "换人了。"],
+        "alliance_formed" => &["同盟缔结。", "两家结盟了。", "握手成盟。"],
+        "alliance_dissolved" => &["同盟破裂。", "盟友翻脸。", "盟约撕了。"],
+        "vassal_established" => &["一方低头。", "附庸关系定了。", "有人认了大哥。"],
+        "state_reformed" => &["变法了。", "制度改了。", "国体更新。"],
+        "dynasty_changed" => &["改朝换代。", "换了个天下。", "旧朝落幕。"],
+        "election_held" => &["大选开锣。", "投票结束。", "选出来了。"],
+        "family_fate" => &["家族沉浮。", "门第有事。", "世家恩怨。"],
+        "trade_agreement_signed" => &["商路打通。", "两边签了贸易协定。", "生意做成了。"],
+        _ => &["", "消息传来。", "前线急报。"],
     }
 }
-
 /// 震撼级事件念完之后补的一句“反应”，让播报有落点而不是干巴巴报事实。
 fn tail_variants(tone: &str) -> &'static [&'static str] {
     match tone {
@@ -305,29 +306,28 @@ fn tone_for(kind: &str) -> &'static str {
     }
 }
 
-fn should_narrate(event: &Value, level: &str, groups: &[String]) -> bool {
+/// 全部可播事件类型 + 观众互动，作为「全开」的默认值。
+pub fn default_types() -> Vec<String> {
+    let mut list: Vec<String> = EVENT_WHITELIST.iter().map(|k| k.to_string()).collect();
+    list.push(VIEWER_KEY.to_string());
+    list
+}
+
+/// 观众互动（进场、礼物）在类型表里的伪键
+pub const VIEWER_KEY: &str = "viewer";
+
+fn should_narrate(event: &Value, level: &str, types: &[String]) -> bool {
     let important = event.get("important").and_then(|v| v.as_bool()).unwrap_or(false);
     let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
     if !important && !EVENT_WHITELIST.contains(&kind) {
         return false;
     }
-    if !groups.is_empty() && !groups.iter().any(|g| g == group_of(kind)) {
+    // 主播勾了哪些事件就只播哪些；一个都不勾＝不播事件（宏观局势照旧）。
+    // 游戏临时标记的项目（类型不在白名单里）没法单独勾选，当作「大局必播」放行。
+    if EVENT_WHITELIST.contains(&kind) && !types.iter().any(|t| t == kind) {
         return false;
     }
     tier_of(kind, important) >= min_tier(level)
-}
-
-/// 事件归到哪一类播报：主播可以按类关，不必在二十几种事件里挑。
-fn group_of(kind: &str) -> &'static str {
-    match kind {
-        "war_declared" | "war_ended" | "peace_settled" | "capital_fallen"
-        | "capital_fall_civil_war" | "rebellion_started" | "civil_war_started"
-        | "vassal_rebellion_started" | "nation_destroyed" => "war",
-        "alliance_formed" | "alliance_dissolved" | "vassal_established" | "trade_agreement_signed" => {
-            "diplomacy"
-        }
-        _ => "domestic",
-    }
 }
 
 fn ensure_sentence(text: &str) -> String {
@@ -343,9 +343,127 @@ fn ensure_sentence(text: &str) -> String {
     }
 }
 
+/// 从句开头的连词：念出来像在读剧本，全去掉。
+const CLAUSE_CONNECTIVES: &[&str] = &[
+    "因为", "由于", "所以", "因此", "于是", "随后", "接着", "并且", "而且", "但是", "不过",
+    "然而", "同时", "另外", "此外", "而",
+];
+
+fn is_cjk(c: char) -> bool {
+    matches!(c as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF)
+        || matches!(
+            c,
+            '，' | '。' | '、' | '；' | '：' | '！' | '？' | '（' | '）' | '《' | '》' | '“' | '”'
+        )
+}
+
+/// 游戏文案里「安庆市 的首都 东至县 陷落于 滁州市」这种汉字间空格，
+/// 念出来会一顿一顿的，一律挤掉；数字和英文之间的空格保留。
+fn squeeze_cjk_spaces(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c == ' ' {
+            let prev = i.checked_sub(1).map(|j| chars[j]);
+            let next = chars.get(i + 1).copied();
+            if prev.map(is_cjk).unwrap_or(false) || next.map(is_cjk).unwrap_or(false) {
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// 「宿州市的首都宿州市陷落于滁州市」——国都和国同名时念着绕口，
+/// 收成「宿州市的国都陷落于滁州市」。
+fn dedupe_capital_name(text: &str) -> String {
+    let mut s = text.to_string();
+    while let Some(pos) = s.find("的首都") {
+        let head: Vec<char> = s[..pos].chars().collect();
+        let tail: Vec<char> = s[pos + "的首都".len()..].chars().collect();
+        let mut matched = 0;
+        let max = 6.min(head.len()).min(tail.len());
+        for len in (2..=max).rev() {
+            if head[head.len() - len..] == tail[..len] {
+                matched = len;
+                break;
+            }
+        }
+        if matched == 0 {
+            break;
+        }
+        let head_str: String = head.iter().collect();
+        let tail_str: String = tail[matched..].iter().collect();
+        s = format!("{head_str}的国都{tail_str}");
+    }
+    s
+}
+
+/// 把游戏原始事件文本整理成一句「有头有尾、不带因果词」的播报。
+///
+/// 游戏文案常写成「因为……，某国……」「……，因此……」这种解释性长句；
+/// 直播口播要的是干脆的报幕：谁、干了什么、结果如何。
+/// 这里按标点切句切分句，丢掉连词和「因为……」的解释段，最后统一收句号。
+fn polish_event_text(raw: &str) -> Option<String> {
+    let normalized = dedupe_capital_name(&squeeze_cjk_spaces(
+        &raw.trim()
+            .replace("……", "。")
+            .replace("...", "。")
+            .replace('…', "。"),
+    ));
+    let mut sentences: Vec<String> = Vec::new();
+    for sentence in normalized.split(|c: char| matches!(c, '。' | '！' | '？' | '；' | '!' | '?' | ';')) {
+        let mut clauses: Vec<String> = Vec::new();
+        for clause in sentence.split(|c: char| c == '，' || c == ',') {
+            let mut piece = clause.trim();
+            if piece.is_empty() {
+                continue;
+            }
+            // 连词可能叠着出现（「但是随后」），剥到没有为止
+            loop {
+                let mut hit = false;
+                for con in CLAUSE_CONNECTIVES {
+                    if let Some(rest) = piece.strip_prefix(con) {
+                        piece = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '，' || c == ',');
+                        hit = true;
+                    }
+                }
+                if !hit {
+                    break;
+                }
+            }
+            // 句子中间的「因为…」是解释，整段砍掉，只留前半句的主干
+            if let Some(pos) = piece.find("因为") {
+                piece = piece[..pos].trim_end_matches(|c: char| c.is_whitespace() || c == '、');
+            }
+            if piece.chars().count() < 2 {
+                continue;
+            }
+            clauses.push(piece.to_string());
+        }
+        if !clauses.is_empty() {
+            sentences.push(clauses.join("，"));
+        }
+    }
+    if sentences.is_empty() {
+        return None;
+    }
+    let mut out = sentences.join("。");
+    if !out.ends_with('。') {
+        out.push('。');
+    }
+    // 太碎的残句宁可不说，也别播半句
+    if out.chars().count() < 6 {
+        return None;
+    }
+    Some(squeeze_cjk_spaces(&out))
+}
+
 fn build_event_item(rt: &mut NarratorRuntime, event: &Value) -> Option<NarrateItem> {
     let id = event.get("id").and_then(|v| v.as_str())?.to_string();
-    let text = ensure_sentence(event.get("text").and_then(|v| v.as_str()).unwrap_or(""));
+    // 游戏原文先洗干净：去因果词、补全句
+    let text = polish_event_text(event.get("text").and_then(|v| v.as_str()).unwrap_or(""))?;
     if text.is_empty() {
         return None;
     }
@@ -557,7 +675,7 @@ async fn tick(state: &Arc<AppState>) {
                     continue;
                 }
                 rt.remember(id);
-                if !should_narrate(event, &cfg.narrate_level, &cfg.narrate_groups) {
+                if !should_narrate(event, &cfg.narrate_level, &cfg.narrate_types) {
                     continue;
                 }
                 let Some(item) = build_event_item(&mut rt, event) else { continue };
@@ -802,7 +920,8 @@ pub async fn preview(state: &Arc<AppState>, text: String) -> Result<NarrateItem,
             build_macro_text(&snapshot, seq).ok_or_else(|| "暂无局势数据".to_string())?
         }
     } else {
-        ensure_sentence(&text)
+        // 试听也走同一套清洗：听到的就是真实播出时的句式
+        polish_event_text(&text).unwrap_or_else(|| ensure_sentence(&text))
     };
     let item = NarrateItem {
         id: format!("test-{}", now_ms()),
@@ -847,7 +966,7 @@ pub fn queue_viewer(state: &Arc<AppState>, text: String, tone: &str) -> bool {
         return false;
     }
     // 观众互动也归主播开关管：不想念进场欢迎就把「观众互动」关掉
-    if !cfg.narrate_groups.is_empty() && !cfg.narrate_groups.iter().any(|g| g == "viewer") {
+    if !cfg.narrate_types.iter().any(|t| t == VIEWER_KEY) {
         return false;
     }
     let item = NarrateItem {
@@ -880,17 +999,47 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// 四类全开，测试「分组筛选」以外的规则时用它当默认值
-    fn all_groups() -> Vec<String> {
-        vec![
-            "war".to_string(),
-            "diplomacy".to_string(),
-            "domestic".to_string(),
-            "viewer".to_string(),
-        ]
-    }
     fn ev(kind: &str, important: bool) -> Value {
         json!({ "id": format!("e-{kind}-{important}"), "type": kind, "text": kind, "important": important })
+    }
+
+    #[test]
+    fn type_filter_picks_only_checked() {
+        let only_war = vec!["war_declared".to_string()];
+        assert!(should_narrate(&ev("war_declared", false), "all", &only_war));
+        assert!(
+            !should_narrate(&ev("alliance_formed", false), "all", &only_war),
+            "没勾外交就不该播"
+        );
+        assert!(!should_narrate(&ev("war_declared", false), "all", &[]), "一个都不勾＝不播");
+    }
+
+    #[test]
+    fn event_text_gets_polished() {
+        let clean = polish_event_text("因为边境纠纷，魏国向蜀国宣战。").expect("应能播");
+        assert!(!clean.contains("因为"), "不能出现「因为」：{clean}");
+        assert!(clean.contains("宣战"), "{clean}");
+        assert!(clean.ends_with('。'), "{clean}");
+
+        let clean = polish_event_text("魏国大举东进，因此蜀国全线告急。").expect("应能播");
+        assert!(!clean.contains("因此"), "不能出现「因此」：{clean}");
+        assert!(!clean.starts_with('，'), "不能以逗号开头：{clean}");
+
+        let clean = polish_event_text("由于粮草不足，蜀国退守剑阁，随后双方罢兵。").expect("应能播");
+        assert!(!clean.contains("由于") && !clean.contains("随后"), "{clean}");
+        assert!(clean.ends_with('。'), "{clean}");
+
+        assert!(polish_event_text("……").is_none(), "只剩标点不该播");
+        assert!(polish_event_text("因为").is_none(), "只剩连词不该播");
+
+        // 游戏真实句子的空格要挤掉，不然听着一顿一顿
+        let clean = polish_event_text("王城易手，安庆市 的首都 东至县 陷落于 滁州市。").expect("应能播");
+        assert!(!clean.contains(' '), "汉字间不应留空格：{clean}");
+        assert!(clean.ends_with('。'), "{clean}");
+
+        // 国都和国同名时收成「的国都」
+        let clean = polish_event_text("都城破了，宿州市的首都宿州市陷落于滁州市。").expect("应能播");
+        assert!(clean.contains("宿州市的国都陷落于滁州市"), "{clean}");
     }
 
     #[test]
@@ -905,21 +1054,21 @@ mod tests {
     #[test]
     fn level_filters_by_tier() {
         // all：三种都播
-        assert!(should_narrate(&ev("trade_agreement_signed", false), "all", &all_groups()));
-        assert!(should_narrate(&ev("alliance_formed", false), "all", &all_groups()));
-        assert!(should_narrate(&ev("war_declared", false), "all", &all_groups()));
+        assert!(should_narrate(&ev("trade_agreement_signed", false), "all", &default_types()));
+        assert!(should_narrate(&ev("alliance_formed", false), "all", &default_types()));
+        assert!(should_narrate(&ev("war_declared", false), "all", &default_types()));
         // important（默认）：贸易协定不播
-        assert!(!should_narrate(&ev("trade_agreement_signed", false), "important", &all_groups()));
-        assert!(should_narrate(&ev("alliance_formed", false), "important", &all_groups()));
+        assert!(!should_narrate(&ev("trade_agreement_signed", false), "important", &default_types()));
+        assert!(should_narrate(&ev("alliance_formed", false), "important", &default_types()));
         // major：只播震撼级
-        assert!(!should_narrate(&ev("alliance_formed", false), "major", &all_groups()));
-        assert!(should_narrate(&ev("war_declared", false), "major", &all_groups()));
+        assert!(!should_narrate(&ev("alliance_formed", false), "major", &default_types()));
+        assert!(should_narrate(&ev("war_declared", false), "major", &default_types()));
     }
 
     #[test]
     fn whitelist_still_applies() {
-        assert!(!should_narrate(&ev("something_unknown", false), "all", &all_groups()));
-        assert!(should_narrate(&ev("something_unknown", true), "all", &all_groups()));
+        assert!(!should_narrate(&ev("something_unknown", false), "all", &default_types()));
+        // 类型不在白名单但被游戏标成重大：没法单独勾选，当作「大局必播」\n        assert!(should_narrate(&ev("something_unknown", true), "all", &default_types()));
     }
 
     #[test]
@@ -980,6 +1129,22 @@ mod variant_tests {
                 assert_ne!(prev, used, "第 {index} 条和上一条用了同一句开场");
             }
             last = Some(used);
+        }
+    }
+
+    #[test]
+    fn 每条开场句都是完整短句() {
+        for kind in EVENT_WHITELIST {
+            for prefix in prefix_variants(kind) {
+                if prefix.is_empty() {
+                    continue;
+                }
+                assert!(
+                    prefix.ends_with('。'),
+                    "{kind} 的开场句「{prefix}」没有收句，念出来是半句"
+                );
+                assert!(!prefix.ends_with("，。"), "{kind}：「{prefix}」");
+            }
         }
     }
 
@@ -1077,15 +1242,17 @@ mod variant_tests {
     }
 
     #[test]
-    fn 按类别关掉之后该类不播() {
+    fn 按类型关掉之后该类不播() {
         let mk = |kind: &str, important: bool| {
             json!({ "id": format!("g-{kind}-{important}"), "type": kind, "text": kind, "important": important })
         };
-        let war_only = vec!["war".to_string()];
+        let war_only = vec!["war_declared".to_string(), "nation_destroyed".to_string()];
         assert!(should_narrate(&mk("war_declared", false), "important", &war_only));
-        assert!(!should_narrate(&mk("alliance_formed", false), "important", &war_only), "外交被关掉");
-        assert!(!should_narrate(&mk("leader_died", false), "important", &war_only), "朝堂被关掉");
-        // 全空 = 不筛（老配置没有这个字段时不至于一条都不播）
-        assert!(should_narrate(&mk("leader_died", true), "important", &[]));
+        assert!(!should_narrate(&mk("alliance_formed", false), "important", &war_only), "没勾同盟");
+        assert!(!should_narrate(&mk("leader_died", false), "important", &war_only), "没勾君主去世");
+        // 游戏临时标记的重大事件类型不在白名单里，没法单独勾选，按「大局必播」处理
+        assert!(should_narrate(&mk("something_unknown", true), "important", &[]));
+        // 白名单里的事件一个都不勾 = 一条都不播
+        assert!(!should_narrate(&mk("war_declared", false), "important", &[]));
     }
 }

@@ -56,7 +56,7 @@
     font-size: 30px; line-height: 1.3; letter-spacing: .01em;
     color: #FFF6F0;
     text-shadow: 0 2px 16px rgba(0, 0, 0, .65);
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   }
   .meta {
     margin-top: 6px;
@@ -110,6 +110,10 @@ function show(item) {
   metaEl.textContent = item.focus ? '镜头已切至' : (fx === 'test' ? '试听样本' : '实时战报');
   focusEl.textContent = item.focus || '';
   textEl.textContent = item.text;
+
+  // 长句别被两行截断成半句话：行数放宽到三行，字随长度收一档
+  const len = (item.text || '').length;
+  textEl.style.fontSize = len > 56 ? '21px' : len > 40 ? '25px' : '30px';
 
   // 先落位再入场：连续两条时先淡出，避免文字硬切
   bar.classList.remove('show');
