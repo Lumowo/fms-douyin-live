@@ -795,22 +795,33 @@ pub fn handle_like(state: &Arc<AppState>, viewer_id: &str, display_name: &str, c
 
     let mut likes = state.likes.lock().unwrap();
     likes.total += count;
-    likes.burst += count;
     let viewer = if viewer_id.trim().is_empty() { display_name } else { viewer_id };
     let (before, current) = {
         let entry = likes.by_viewer.entry(viewer.to_string()).or_default();
         let before = entry.count;
         entry.count += count;
+        entry.burst += count;
         entry.display_name = display_name.to_string();
         (before, entry.count)
     };
 
+    // 点赞是心跳式高频消息。原来 800ms 就播一条，一场直播能把事件流刷满；
+    // 改成 5 秒一窗，而且只播「这个人自己攒了多少」，不再把别人的点赞算到他头上。
     let mut flush = None;
-    if now - likes.last_flush_at >= 800 {
+    if now - likes.last_flush_at >= 5000 {
         likes.last_flush_at = now;
-        let burst = likes.burst;
-        likes.burst = 0;
-        flush = Some((burst, likes.total));
+        let mine = likes
+            .by_viewer
+            .get_mut(viewer)
+            .map(|entry| {
+                let burst = entry.burst;
+                entry.burst = 0;
+                burst
+            })
+            .unwrap_or(0);
+        if mine > 0 {
+            flush = Some((mine, likes.total));
+        }
     }
 
     // 跨档才奖励，且受冷却约束；一档只奖一次

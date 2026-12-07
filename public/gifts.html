@@ -160,6 +160,7 @@
   <div class="resize-edge" data-resize="south" title="拖动调整高度"></div>
   <div class="resize-corner" data-resize="southEast" title="拖动调整大小">◢</div>
 </section>
+<script src="gift-names.js"></script>
 <script>
 async function tauriInvoke(cmd, args = {}) {
   return await window.__TAURI__.core.invoke(cmd, args);
@@ -187,7 +188,7 @@ async function load() {
     const cooldown = state.likeReward?.cooldownSeconds;
     if (cooldown != null) cooldownEl.textContent = String(cooldown);
 
-    const names = gifts.names || {};
+    const names = { ...(window.FMS_GIFT_NAMES || {}), ...(gifts.names || {}) };
     const actions = gifts.actions || {};
     // 说明里只保留简短效果名（取“：”前的部分）
     // 保留动作本身的说明，不再额外显示下方的小字详解

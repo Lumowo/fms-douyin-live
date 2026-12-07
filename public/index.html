@@ -1023,6 +1023,7 @@
   html[data-theme="light"] .card-tab{ background: rgba(255, 251, 243, .66); }
   html[data-theme="light"] .log .item{ background: rgba(92, 74, 49, .02); }
   html[data-theme="light"] thead th{ background: rgba(92, 74, 49, .03); }</style>
+<script src="gift-names.js"></script>
 <script>
   // 先定主题再渲染，避免白底闪一下黑
   try { document.documentElement.dataset.theme = (localStorage.getItem('fms-theme') === 'light') ? 'light' : 'dark'; }
@@ -1038,13 +1039,13 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>
         <span>数据</span>
       </button>
-      <button class="nav-item" data-tab="test" title="测试">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg>
-        <span>测试</span>
-      </button>
       <button class="nav-item" data-tab="settings" title="设置">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
         <span>设置</span>
+      </button>
+      <button class="nav-item" data-tab="test" title="测试">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg>
+        <span>测试</span>
       </button>
     </nav>
 
@@ -1130,6 +1131,7 @@
                 <button class="mini-tab" data-log-tab="war">战报</button>
                 <button class="mini-tab" data-log-tab="change">变动</button>
                 <button class="mini-tab" data-log-tab="gift">礼物</button>
+                <button class="mini-tab" data-log-tab="chat">互动</button>
               </span>
               <span class="hint">实时</span>
             </div>
@@ -1333,14 +1335,14 @@
       <section class="panel-view hidden" data-panel="settings">
         <div class="scroller">
         <div class="card-tabs" data-card-tabs>
-          <button class="card-tab active" data-card-tab="giftRule">设置礼物</button>
+          <button class="card-tab active" data-card-tab="douyin">抖音直播间</button>
+          <button class="card-tab" data-card-tab="giftRule">设置礼物</button>
           <button class="card-tab" data-card-tab="narrator">AI 解说</button>
-          <button class="card-tab" data-card-tab="douyin">抖音直播间</button>
           <button class="card-tab" data-card-tab="likeReward">点赞奖励</button>
           <button class="card-tab" data-card-tab="shell">桌面与启动</button>
         </div>
         <div class="tab-cards">
-        <div class="card tab-card" data-card-panel="giftRule">
+        <div class="card tab-card hidden" data-card-panel="giftRule">
           <div class="card-head"><h2>设置礼物</h2></div>
           <div class="scroll-y" style="max-height:210px">
             <table>
@@ -1393,6 +1395,10 @@
                 <input id="narratorSpeed" type="number" min="0.5" max="2" step="0.05" value="1" />
               </div>
             </div>
+
+            <label class="mt" style="display:flex;align-items:center;gap:8px">
+              <input id="narratorFocus" type="checkbox" style="width:auto" /> 解说时镜头跟着事件走（默认关；开了镜头会往事件地点推，再慢慢退回全景）
+            </label>
 
             <div class="hint mt">勾了就播，没勾就不播——不再有“密度”二次过滤。震撼级事件（宣战、灭国）会插到队头，同类连刷只念一条。</div>
 
@@ -1489,12 +1495,16 @@
             <div class="hint mt" id="narratorHint">声音从本机扬声器播出，OBS 抓桌面音频即可进直播。</div>
             <div class="hint bad hidden" id="narratorError"></div>
             <div class="sub-block">
-              <div class="sub-title">最近解说</div>
+              <div class="card-head" style="margin-bottom:6px">
+                <span class="sub-title" style="margin:0">最近解说</span>
+                <span class="spacer"></span>
+                <button class="btn sm" type="button" id="clearNarratorLog">清空</button>
+              </div>
               <div id="narratorLog" class="narrator-list scroll-y" style="max-height:180px"></div>
             </div>
           </div>
 
-          <div class="card tab-card hidden" data-card-panel="douyin">
+          <div class="card tab-card" data-card-panel="douyin">
             <div class="card-head"><h2>抖音直播间</h2></div>
             <label>直播间链接 / 短号</label>
             <input id="roomId" placeholder="直播间链接或短号，如 62709550908" />
@@ -1584,14 +1594,9 @@ const GIFTS = {
   'mock.gift.reinforce': '援军礼物',
   'mock.gift.corruptionDown': '净化礼物',
   'mock.gift.ceasefire': '休战礼物',
-  // 真实直播间常见礼物：名字由直播里实际收到的礼物确认过，
-  // 观众再送一次也会自动更新成服务端最近一次给的名字。
-  '673': '小心心',
-  '685': '粉丝团灯牌',
-  '860': '为你闪耀',
-  '3992': '人气票',
-  '6937': '点亮粉丝团',
-  '3242': '入团卡',
+  // 真实礼物名统一放在 gift-names.js（和「玩法与礼物说明」浮窗共用一份），
+  // 服务端台账里记到的真名仍会覆盖这里的兜底值。
+  ...(window.FMS_GIFT_NAMES || {}),
 };
 
 const TAB_META = {
@@ -1706,6 +1711,7 @@ async function loadState() {
     renderTts(state.tts);
     // 事件流以服务端事件表为准：每次轮询整体重画，刷新页面、重连之后历史都还在
     renderLog(state.events || []);
+    window.__eventTotal = Number(state.eventTotal || 0);
     if (state.connected && !lastConnected) loadMaps(true);
     lastConnected = !!state.connected;
   } catch {
@@ -2044,7 +2050,7 @@ function renderGiftOptions(rules) {
   for (const [key, action] of entries) {
     const opt = document.createElement('option');
     opt.value = key;
-    opt.textContent = `${GIFTS[key] || key} · ${giftActions[action] || action}`;
+    opt.textContent = `${(typeof giftNames !== 'undefined' && giftNames[key]) || GIFTS[key] || key} · ${giftActions[action] || action}`;
     select.appendChild(opt);
   }
   if (current && entries.some(([key]) => key === current)) select.value = current;
@@ -2058,19 +2064,27 @@ function renderLog(list) {
   if (!log) return;
   window.__allEvents = list || [];
   const WAR_KINDS = ['war', 'rise', 'fall', 'court'];
+  const CHAT_KINDS = ['enter', 'like', 'social', 'comment'];
   const rows = (list || []).filter((e) => {
     const k = String(e.kind || '').toLowerCase();
-    if (logFilter === 'all') return true;
+    // 点赞是心跳消息，几秒一条，全塞进「全部」会把战报挤没；要点赞明细去「互动」
+    if (logFilter === 'all') return k !== 'like';
     if (logFilter === 'war') return WAR_KINDS.includes(k);
     if (logFilter === 'change') return k === 'change' || k === 'join';
     if (logFilter === 'gift') return k === 'gift';
+    if (logFilter === 'chat') return CHAT_KINDS.includes(k);
     return true;
   });
   // 先记住是不是停在底部，再清空重画
   const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.innerHTML = '';
   if (!rows.length) {
-    const hint = { war: '还没有战报，等天下动手', change: '本场还没有观众改动', gift: '还没有收到礼物' }[logFilter] || '暂时没有事件';
+    const hint = {
+      war: '还没有战报，等天下动手',
+      change: '本场还没有观众改动',
+      gift: '还没有收到礼物',
+      chat: '还没有人进场、点赞或说话',
+    }[logFilter] || '暂时没有事件';
     log.innerHTML = `<div class="empty">${hint}</div>`;
     return;
   }
@@ -2088,15 +2102,21 @@ function buildItem(e) {
     : kind === 'change' || kind === 'join' ? (kind === 'join' ? 'ok' : 'change')
     : kind === 'gift' ? 'gift'
     : kind === 'test' ? 'test'
+    : kind === 'comment' ? 'ok'
     : 'sys';
   el.className = 'item ' + tone;
   const message = String(e.message || e.text || '');
   const time = new Date(e.time).toLocaleTimeString('zh-CN', { hour12: false });
-  const who = message.trim().split(/[\s，,]+/)[0] || '';
-  const initial = kind === 'system' ? '◈' : (who.charAt(0).toUpperCase() || '·');
+  const viewer = String(e.viewer || '').trim();
+  const who = viewer || message.trim().split(/[\s，,]+/)[0] || '';
+  // 昵称前面常带「（李）」这种括号，直接取首字会把括号画到头像上
+  const plain = who.replace(/^[^0-9A-Za-z\u4e00-\u9fa5]+/, '');
+  const initial = kind === 'system' ? '◈' : (plain.charAt(0) || '·');
   const badge = {
     system: '系统', war: '战报', rise: '崛起', fall: '败亡', court: '朝堂',
     change: '变动', join: '加入', gift: '礼物', test: '测试', viewer: '互动',
+    enter: '进场', like: '点赞', comment: '弹幕', social: '关注',
+    macro: '局势', idle: '串场',
   }[kind] || '事件';
   el.innerHTML = `<span class="k">${escapeHtml(badge)}</span>`
     + `<span class="av">${escapeHtml(initial)}</span>`
@@ -2296,6 +2316,7 @@ function applyNarratorConfig(cfg) {
   document.getElementById('narratorBackend').value = cfg.ttsBackend || 'edge';
   document.getElementById('narratorEdgeVoice').value = cfg.edgeVoice || 'zh-CN-YunxiNeural';
   document.getElementById('narratorFallback').checked = cfg.ttsFallback !== false;
+  document.getElementById('narratorFocus').checked = !!cfg.focusOnEvent;
   document.getElementById('narratorUrl').value = cfg.ttsUrl || '';
   document.getElementById('narratorRef').value = cfg.refAudio || '';
   document.getElementById('narratorPrompt').value = cfg.promptText || '';
@@ -2332,6 +2353,7 @@ async function saveNarrator() {
     ttsBackend: document.getElementById('narratorBackend').value,
     edgeVoice: document.getElementById('narratorEdgeVoice').value,
     ttsFallback: document.getElementById('narratorFallback').checked,
+    focusOnEvent: document.getElementById('narratorFocus').checked,
     ttsUrl: document.getElementById('narratorUrl').value.trim(),
     refAudio: document.getElementById('narratorRef').value.trim(),
     promptText: document.getElementById('narratorPrompt').value,
@@ -2919,6 +2941,15 @@ document.getElementById('typeNone').onclick = () => {
 };
 document.getElementById('saveNarrator').onclick = saveNarrator;
 document.getElementById('testNarrator').onclick = testNarrator;
+document.getElementById('clearNarratorLog').onclick = async () => {
+  try {
+    await tauriInvoke('api_narrator_clear');
+    narratorSignature = '';
+    renderNarratorLog([]);
+    const bubble = document.getElementById('narratorBubble');
+    if (bubble) bubble.classList.add('hidden');
+  } catch (e) { console.warn('clear narrator', e); }
+};
 document.getElementById('narratorBackend').onchange = syncBackendBlocks;
 document.getElementById('ttsProbe').onclick = probeSovits;
 document.getElementById('ttsInstall').onclick = installTts;
@@ -3244,7 +3275,8 @@ setupBoardPanel();
     copy('statLikes', 'sbLikes');
     copy('statNations', 'sbNations');
     const ev = document.getElementById('sbEvents');
-    if (ev) ev.textContent = String((window.__allEvents || []).length);
+    // 事件表只留最近 120 条，所以状态条上的「事件 N」得用服务端的累计计数，不然会卡住不动
+    if (ev) ev.textContent = String(window.__eventTotal ?? (window.__allEvents || []).length);
     const heroDot = document.getElementById('heroDot');
     const sideDot = document.getElementById('dot');
     if (heroDot && sideDot) heroDot.classList.toggle('off', !sideDot.classList.contains('on'));

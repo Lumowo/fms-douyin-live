@@ -168,6 +168,7 @@ pub async fn api_state(state: State<'_, std::sync::Arc<AppState>>) -> Result<Val
         "narrator": narrator,
         "tts": tts,
         "events": events,
+        "eventTotal": state.event_seq.load(std::sync::atomic::Ordering::SeqCst),
     }))
 }
 

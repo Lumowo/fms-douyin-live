@@ -19,7 +19,7 @@ pub const EVENT_LIMIT: usize = 400;
 /// 高频互动类事件的保留上限。直播间一开播，进场/点赞/关注能在一分钟内刷上百条，
 /// 把战报、灭亡这些「节目内容」全挤到 400 条之外。这里按类单独限额，
 /// 超了就丢最早的那几条，保证时间线不被互动淹没。
-const EVENT_KIND_CAPS: &[(&str, usize)] = &[("enter", 60), ("like", 60), ("social", 40)];
+const EVENT_KIND_CAPS: &[(&str, usize)] = &[("enter", 60), ("like", 60), ("social", 40), ("comment", 80)];
 /// `/api/state` 只返回最近 120 条
 pub const EVENT_VIEW_LIMIT: usize = 120;
 pub const CHANGE_LIMIT: usize = 100;
@@ -400,12 +400,13 @@ pub struct ViewerLikes {
     pub count: u64,
     pub last_milestone_at: i64,
     pub display_name: String,
+    /// 这个观众攒着还没播出去的点赞数。原来只有全局 burst，播报时把别人的点赞算到当前这个人头上，是错的。
+    pub burst: u64,
 }
 
 #[derive(Default)]
 pub struct Likes {
     pub total: u64,
-    pub burst: u64,
     pub last_flush_at: i64,
     pub by_viewer: HashMap<String, ViewerLikes>,
 }
@@ -542,6 +543,9 @@ pub struct AppState {
     pub last_open_announce: AtomicI64,
     /// 上次「收播口播」的时间戳（毫秒），同上
     pub last_close_announce: AtomicI64,
+    /// 本场推送过的事件总数（只增不减）。事件表本身会被裁剪到 400 条，
+    /// 界面上「事件 N」得看这个，否则数字会卡在 120 不动。
+    pub event_seq: AtomicU64,
 }
 
 impl AppState {
@@ -629,6 +633,7 @@ impl AppState {
             online: AtomicU64::new(0),
             last_open_announce: AtomicI64::new(0),
             last_close_announce: AtomicI64::new(0),
+            event_seq: AtomicU64::new(0),
         });
         state.push_event(FmsEvent::new("system", "FMS 互动台已就绪"));
         state
@@ -695,6 +700,7 @@ impl AppState {
     }
 
     pub fn push_event(&self, event: FmsEvent) {
+        self.event_seq.fetch_add(1, Ordering::SeqCst);
         {
             let mut events = self.events.lock().unwrap();
             events.push(event.clone());
@@ -939,6 +945,24 @@ mod trim_tests {
 
         assert_eq!(events.iter().filter(|e| e.kind == "enter").count(), 60, "进场只留 60 条");
         assert_eq!(events.iter().filter(|e| e.kind == "fall").count(), 1, "战报不能被挤掉");
+    }
+
+    #[test]
+    fn battle_lines_survive_comment_flood() {
+        // 直播间一开弹幕就刷屏，战报同样不能被挤掉
+        let mut events = Vec::new();
+        events.push(ev("fall"));
+        for _ in 0..200 {
+            events.push(ev("comment"));
+        }
+        trim_events(&mut events);
+
+        assert_eq!(
+            events.iter().filter(|e| e.kind == "comment").count(),
+            80,
+            "弹幕只留 80 条"
+        );
+        assert_eq!(events.iter().filter(|e| e.kind == "fall").count(), 1, "战报不能被弹幕挤掉");
     }
 
     #[test]

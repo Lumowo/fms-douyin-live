@@ -445,7 +445,12 @@ let rendering = false;
 
 function render(cards, animate = true) {
   if (!Array.isArray(cards) || !cards.length) {
+    // 读不到世界数据时连标题一起收回，别留「1 个势力在世」+「等待地图数据」这种互相打脸的画面
     emptyBox.classList.remove('hidden');
+    list.innerHTML = '';
+    lastCards = [];
+    lastCounts = new Map();
+    countEl.textContent = '暂未读到势力';
     return;
   }
   emptyBox.classList.add('hidden');
@@ -507,7 +512,12 @@ async function refresh() {
     ]);
     warn.classList.toggle('on', !!(state && state.connected === false));
     if (board && board.ok) render(board.cards);
-    else if (board && board.error) warn.classList.add('on');
+    else {
+      // 拿不到盘面（游戏没连 / 读失败）也要把上一次的名单和计数收干净，
+      // 否则会出现「1 个势力在世」下面写着「等待地图数据」这种自相矛盾
+      if (board && board.error) warn.classList.add('on');
+      render([]);
+    }
 
     // 抽屉开着就顺手刷一下它的明细，8 秒一次就够
     if (openId != null) {
