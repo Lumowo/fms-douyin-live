@@ -4,7 +4,7 @@ use std::io::Read;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use flate2::read::GzDecoder;
 use futures_util::{SinkExt, StreamExt};
 use prost::Message as ProstMessage;
@@ -218,6 +218,10 @@ async fn fetch_ttwid() -> Result<String> {
 }
 
 async fn resolve_room_id(web_rid: &str, cookie: &str) -> Result<RoomInfo> {
+    let client = reqwest::Client::builder()
+        .user_agent(UA)
+        .timeout(Duration::from_secs(15))
+        .build()?;
     let params = [
         ("aid", "6383"),
         ("app_name", "douyin_web"),
@@ -232,10 +236,7 @@ async fn resolve_room_id(web_rid: &str, cookie: &str) -> Result<RoomInfo> {
         ("browser_version", "134.0.0.0"),
         ("web_rid", web_rid),
     ];
-    let response = reqwest::Client::builder()
-        .user_agent(UA)
-        .timeout(Duration::from_secs(10))
-        .build()?
+    let response = client
         .get("https://live.douyin.com/webcast/room/web/enter/")
         .query(&params)
         .header("Referer", format!("https://live.douyin.com/{web_rid}"))
@@ -244,13 +245,64 @@ async fn resolve_room_id(web_rid: &str, cookie: &str) -> Result<RoomInfo> {
         .await?;
     let code = response.status();
     let text = response.text().await?;
-    let json: Value = serde_json::from_str(&text).map_err(|_| anyhow!("房间信息接口返回非 JSON（HTTP {code}）"))?;
-    let room = &json["data"]["data"][0];
-    let id_str = room["id_str"].as_str().unwrap_or("").to_string();
-    if id_str.is_empty() {
-        bail!("未解析到 id_str（HTTP {code}）");
+
+    // 正常路径：接口直接给 JSON
+    if let Ok(json) = serde_json::from_str::<Value>(&text) {
+        let room = &json["data"]["data"][0];
+        let id_str = room["id_str"].as_str().unwrap_or("").to_string();
+        if !id_str.is_empty() {
+            return Ok(RoomInfo {
+                id_str,
+                status: room["status"].as_u64(),
+                title: room["title"].as_str().unwrap_or("").to_string(),
+            });
+        }
     }
-    Ok(RoomInfo { id_str, status: room["status"].as_u64(), title: room["title"].as_str().unwrap_or("").to_string() })
+
+    // 风控把接口挡成 HTML 时，退一步读直播间页面：RSC 数据里带 roomId
+    let page = client
+        .get(format!("https://live.douyin.com/{web_rid}"))
+        .header("Referer", "https://live.douyin.com/")
+        .header("Cookie", cookie)
+        .send()
+        .await?
+        .text()
+        .await?;
+    for key in ["roomId", "id_str"] {
+        if let Some(id) = find_long_number_after(&page, key) {
+            return Ok(RoomInfo { id_str: id, status: None, title: page_title(&page) });
+        }
+    }
+    bail!("房间信息接口返回非 JSON（HTTP {code}），直播间页面里也没找到 roomId")
+}
+
+/// 在文本里找 `key` 之后的第一段 15 位以上数字（页面数据里键名可能被转义成 `\"roomId\"`）。
+fn find_long_number_after(text: &str, key: &str) -> Option<String> {
+    let mut from = 0usize;
+    while let Some(pos) = text[from..].find(key) {
+        let start = from + pos + key.len();
+        let window: String = text[start..].chars().take(120).collect();
+        let mut run = String::new();
+        for ch in window.chars() {
+            if ch.is_ascii_digit() {
+                run.push(ch);
+            } else if !run.is_empty() {
+                break;
+            }
+        }
+        if run.len() >= 15 {
+            return Some(run);
+        }
+        from = start;
+    }
+    None
+}
+
+fn page_title(html: &str) -> String {
+    let Some(s) = html.find("<title>") else { return String::new() };
+    let rest = &html[s + 7..];
+    let Some(e) = rest.find("</title>") else { return String::new() };
+    rest[..e].trim().to_string()
 }
 
 async fn connect_ws(host: &str, room_id: &str, cookie: &str) -> std::result::Result<Ws, String> {
