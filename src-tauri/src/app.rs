@@ -12,7 +12,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::PageLoadEvent,
     window::Color,
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl, WebviewWindowBuilder,
 };
 
 use crate::state::AppState;
@@ -292,6 +292,28 @@ pub(crate) fn open_overlay(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 抖音登录窗：内嵌浏览器里扫码登录，登录后的 Cookie 由 `api_douyin_cookie_pull` 读出来。
+/// 用独立标签，不占主界面；关掉窗口不影响已经拿到的 Cookie。
+pub(crate) fn open_douyin_login(app: &AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("douyin-login") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let icon = Image::from_bytes(WINDOW_ICON).map_err(|e| e.to_string())?;
+    let url = Url::parse("https://www.douyin.com/").map_err(|e| e.to_string())?;
+    let window = WebviewWindowBuilder::new(app, "douyin-login", WebviewUrl::External(url))
+        .title("登录抖音 · 扫码后回到互动台")
+        .icon(icon).map_err(|e| e.to_string())?
+        .inner_size(1000.0, 780.0)
+        .min_inner_size(720.0, 560.0)
+        .data_directory(webview_data_dir())
+        .additional_browser_args(BROWSER_ARGS)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = window.set_focus();
+    Ok(())
+}
 /// 解说字幕条：贴在屏幕底部居中的一条透明窗，给 OBS 当「低三分之一」字幕用。
 /// 鼠标穿透——它压在游戏画面上，不能妨碍操作。
 pub(crate) fn open_subtitle(app: &AppHandle) -> Result<(), String> {
@@ -549,6 +571,8 @@ fn run_inner(config_path: Option<PathBuf>) -> Result<(), String> {
             crate::cmd::api_map_load,
             crate::cmd::api_douyin_start,
             crate::cmd::api_douyin_stop,
+            crate::cmd::api_douyin_login,
+            crate::cmd::api_douyin_cookie_pull,
             crate::cmd::api_shell,
             crate::cmd::api_shell_set,
             // AI 解说

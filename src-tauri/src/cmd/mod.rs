@@ -545,6 +545,86 @@ pub async fn api_douyin_start(
     Ok(result)
 }
 
+/// 打开内嵌登录窗（扫码 / 手机号登录抖音）。
+#[tauri::command]
+pub async fn api_douyin_login(app: tauri::AppHandle) -> Result<Value, String> {
+    crate::app::open_douyin_login(&app)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// 从登录窗的 Cookie 仓库里捞出抖音身份，写进配置。
+/// 只认 douyin.com 域下的白名单键——别把整仓 Cookie 都抄进配置文件。
+#[tauri::command]
+pub async fn api_douyin_cookie_pull(
+    app: tauri::AppHandle,
+    state: State<'_, std::sync::Arc<AppState>>,
+) -> Result<Value, String> {
+    const KEYS: &[&str] = &[
+        "sessionid",
+        "sessionid_ss",
+        "sid_tt",
+        "uid_tt",
+        "uid_tt_ss",
+        "sid_guard",
+        "ttwid",
+        "odin_tt",
+        "msToken",
+        "passport_csrf_token",
+        "passport_auth_status",
+        "s_v_web_id",
+        "tt_scid",
+    ];
+    let Some(window) = app.get_webview_window("douyin-login") else {
+        return Ok(json!({ "ok": false, "error": "登录窗口没开，先点「打开抖音登录」" }));
+    };
+    // Windows 上同步读 Cookie 会死锁，必须换到别的线程读
+    let handle = window.clone();
+    let cookies = tauri::async_runtime::spawn_blocking(move || handle.cookies())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+
+    let mut picked: Vec<(String, String)> = Vec::new();
+    for cookie in cookies.iter() {
+        let name = cookie.name().to_string();
+        if !KEYS.contains(&name.as_str()) {
+            continue;
+        }
+        if !cookie.domain().map(|d| d.contains("douyin.com")).unwrap_or(true) {
+            continue;
+        }
+        picked.push((name, cookie.value().to_string()));
+    }
+    let logged_in = picked
+        .iter()
+        .any(|(k, v)| (k == "sessionid" || k == "sessionid_ss") && !v.is_empty());
+    if !logged_in {
+        return Ok(json!({
+            "ok": false,
+            "error": "还没登录上：没读到 sessionid，在登录窗里扫码或登录后再点一次",
+            "names": picked.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(),
+        }));
+    }
+    let cookie = picked
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let snapshot = {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.douyin.cookie = cookie.clone();
+        cfg.clone()
+    };
+    state.save_config(&snapshot);
+    state.push_event(FmsEvent::new("system", "已自动获取抖音登录 Cookie（含 sessionid）"));
+    Ok(json!({
+        "ok": true,
+        "cookie": cookie,
+        "count": picked.len(),
+        "names": picked.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(),
+    }))
+}
+
 #[tauri::command]
 pub async fn api_douyin_stop(state: State<'_, std::sync::Arc<AppState>>) -> Result<Value, String> {
     let value = douyin::stop(&state);
