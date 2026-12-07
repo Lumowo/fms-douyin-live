@@ -163,6 +163,8 @@ pub struct NarratorConfig {
     pub narrate_level: String,
     /// 震撼级事件是否把镜头切到当事势力（看完自动回全景）
     pub focus_on_event: bool,
+    /// 冷场补白：这么久没有新事件就抛一句串场词，0 关闭
+    pub idle_interval: u64,
     /// 语音后端：edge（默认，联网神经语音）/ sovits（可克隆音色）/ system（系统兜底）
     pub tts_backend: String,
     /// Edge 音色名，如 zh-CN-YunxiNeural
@@ -195,6 +197,7 @@ impl Default for NarratorConfig {
             event_gap: 8,
             narrate_level: "important".to_string(),
             focus_on_event: true,
+            idle_interval: 30,
             tts_backend: "edge".to_string(),
             edge_voice: "zh-CN-YunxiNeural".to_string(),
             tts_fallback: true,

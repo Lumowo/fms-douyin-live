@@ -25,6 +25,21 @@ const HISTORY_LIMIT: usize = 60;
 /// 宏观播报里展示的国家数
 const MACRO_TOP: usize = 3;
 
+/// 冷场时用的串场词：不讲具体事实，只维持「台上有人在讲」的存在感。
+/// 宁可说一句有画面感的空话，也别让直播间静三十秒。
+const IDLE_LINES: &[&str] = &[
+    "战场安静下来了，双方都在等对手先犯错。",
+    "地图一时没动，人心可没停。",
+    "粮草在运，兵马在集，这是暴风雨前的平静。",
+    "这会儿没人敢先动手，先出手的往往先露破绽。",
+    "没有战报，也是一种战报。",
+    "各家都在攒兵，谁先沉不住气谁吃亏。",
+    "安静得有点反常，按经验，接下来该有大事。",
+    "镜头扫过去，边境上已经能看到旌旗了。",
+    "局势僵住了，僵局往往比乱战更熬人。",
+    "别急着走，这一局还早，变数都在后头。",
+];
+
 /// 拉取最近历史事件（文本已由游戏本地化）
 const JS_HISTORY: &str = r#"(async () => {
   try {
@@ -112,6 +127,11 @@ pub struct NarratorRuntime {
     prefix_last: HashMap<String, usize>,
     /// 宏观播报的句式轮换游标
     macro_seq: usize,
+    /// 上一次真的开口的时间（冷场检测用）
+    last_activity_at: i64,
+    /// 串场词的轮换游标与上一次用过的那条
+    idle_seq: usize,
+    idle_last: usize,
 }
 
 impl NarratorRuntime {
@@ -138,6 +158,9 @@ impl NarratorRuntime {
         self.seeded = false;
         self.prefix_last.clear();
         self.macro_seq = 0;
+        self.last_activity_at = 0;
+        self.idle_seq = 0;
+        self.idle_last = usize::MAX;
     }
 
     pub fn view(&self) -> Vec<NarrateItem> {
@@ -509,6 +532,8 @@ async fn tick(state: &Arc<AppState>) {
             }
             rt.seeded = true;
             rt.last_macro_at = 0;
+            // 冷场检测从现在起算，别刚开启解说就先来一句串场词
+            rt.last_activity_at = now_ms();
         } else {
             for event in &events {
                 let Some(id) = event.get("id").and_then(|v| v.as_str()) else { continue };
@@ -566,6 +591,41 @@ async fn tick(state: &Arc<AppState>) {
     if let Some(item) = next_event {
         announce(state, &cfg, item).await;
         return;
+    }
+
+    // 冷场补白：安静太久了，抛一句串场词把节奏接住（宏观播报之前先垫一句，别干等下一个整点）
+    let idle_due = {
+        let rt = state.narrator.lock().unwrap();
+        cfg.idle_interval > 0
+            && rt.pending.is_empty()
+            && rt.last_activity_at > 0
+            && now_ms() - rt.last_activity_at >= (cfg.idle_interval as i64) * 1000
+    };
+    if idle_due {
+        let line = {
+            let mut rt = state.narrator.lock().unwrap();
+            next_idle_line(&mut rt)
+        };
+        if let Some(text) = line {
+            let item = NarrateItem {
+                id: format!("idle-{}", now_ms()),
+                kind: "idle".to_string(),
+                text,
+                tone: "calm".to_string(),
+                source: "idle".to_string(),
+                time: now_ms(),
+                tier: 0,
+                fx: String::new(),
+                focus: String::new(),
+            };
+            {
+                let mut rt = state.narrator.lock().unwrap();
+                rt.last_spoken_at = now_ms();
+                rt.speaking = true;
+            }
+            announce(state, &cfg, item).await;
+            return;
+        }
     }
 
     // 宏观局势：没有待播快讯时按间隔播报
@@ -657,6 +717,21 @@ fn pick_focus(text: &str, names: &[(String, String, u64)]) -> Option<(String, u6
     best.map(|(_, _, name, id)| (name, id))
 }
 
+/// 抽一条串场词：轮着来，且不与上一条重复。
+fn next_idle_line(rt: &mut NarratorRuntime) -> Option<String> {
+    if IDLE_LINES.is_empty() {
+        return None;
+    }
+    let len = IDLE_LINES.len();
+    let mut index = rt.idle_seq % len;
+    if index == rt.idle_last && len > 1 {
+        index = (index + 1) % len;
+    }
+    rt.idle_last = index;
+    rt.idle_seq = index + 1;
+    Some(IDLE_LINES[index].to_string())
+}
+
 /// 推送到前端并（可选）语音播报。调用前 `speaking` 已置为 true。
 async fn announce(state: &Arc<AppState>, cfg: &NarratorConfig, mut item: NarrateItem) {
     // 震撼级事件的三件套之一：先把镜头推到当事势力，观众才看得见「哪儿出事了」
@@ -672,6 +747,7 @@ async fn announce(state: &Arc<AppState>, cfg: &NarratorConfig, mut item: Narrate
         while rt.items.len() > ITEM_LIMIT {
             rt.items.pop_front();
         }
+        rt.last_activity_at = now_ms();
     }
     state.emit_custom("fms-narrate", &item);
 
@@ -955,5 +1031,19 @@ mod variant_tests {
         assert!(pick_focus("一支无名军队越过了边境。", &names).is_none());
         // 全名也算命中
         assert_eq!(pick_focus("东吴宣布中立。", &names).map(|v| v.1), Some(3));
+    }
+
+    #[test]
+    fn 串场词轮换且不连读同一条() {
+        let mut rt = NarratorRuntime::default();
+        let mut last = String::new();
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..IDLE_LINES.len() * 3 {
+            let line = next_idle_line(&mut rt).expect("应有串场词");
+            assert_ne!(line, last, "不能连着说同一句");
+            seen.insert(line.clone());
+            last = line;
+        }
+        assert_eq!(seen.len(), IDLE_LINES.len(), "所有串场词都该轮到");
     }
 }

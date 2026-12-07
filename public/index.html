@@ -1368,6 +1368,10 @@
                 <input id="narratorMacro" type="number" min="0" max="3600" value="180" />
               </div>
               <div class="grow">
+                <label>冷场补白（秒，0 关闭）</label>
+                <input id="narratorIdle" type="number" min="0" max="600" value="30" />
+              </div>
+              <div class="grow">
                 <label>语速</label>
                 <input id="narratorSpeed" type="number" min="0.5" max="2" step="0.05" value="1" />
               </div>
@@ -2055,7 +2059,7 @@ function renderNarratorLog(items) {
   }
   box.innerHTML = '';
   for (const item of [...items].reverse()) {
-    const label = item.kind === 'macro' ? '局势' : item.kind === 'test' ? '试听' : '快讯';
+    const label = item.kind === 'macro' ? '局势' : item.kind === 'idle' ? '串场' : item.kind === 'test' ? '试听' : '快讯';
     const tone = item.kind === 'macro' ? 'macro' : (item.tone || '');
     const row = document.createElement('div');
     row.className = `narrator-row ${tone}`;
@@ -2096,6 +2100,7 @@ function applyNarratorConfig(cfg) {
   document.getElementById('narratorVolume').value = String(cfg.volume ?? 0.8);
   document.getElementById('narratorGap').value = String(cfg.eventGap ?? 8);
   document.getElementById('narratorMacro').value = String(cfg.macroInterval ?? 180);
+  document.getElementById('narratorIdle').value = String(cfg.idleInterval ?? 30);
   document.getElementById('narratorSpeed').value = String(cfg.speed ?? 1);
   document.getElementById('narratorLevel').value = cfg.narrateLevel || 'important';
   document.getElementById('narratorBackend').value = cfg.ttsBackend || 'edge';
@@ -2129,6 +2134,7 @@ async function saveNarrator() {
     voice: document.getElementById('narratorVoice').checked,
     volume: Number(document.getElementById('narratorVolume').value),
     macroInterval: Number(document.getElementById('narratorMacro').value),
+    idleInterval: Number(document.getElementById('narratorIdle').value),
     eventGap: Number(document.getElementById('narratorGap').value),
     narrateLevel: document.getElementById('narratorLevel').value,
     ttsBackend: document.getElementById('narratorBackend').value,
