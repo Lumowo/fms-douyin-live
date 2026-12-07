@@ -65,7 +65,6 @@ pub fn trim_events(events: &mut Vec<FmsEvent>) {
 pub struct Config {
     pub game_exe: String,
     pub debug_port: u16,
-    pub server_port: u16,
     pub join_keywords: Vec<String>,
     pub gift_rules: Map<String, Value>,
     pub army: ArmyConfig,
@@ -86,7 +85,6 @@ impl Default for Config {
         Self {
             game_exe: String::new(),
             debug_port: 9222,
-            server_port: 8787,
             join_keywords: vec!["加入".to_string()],
             gift_rules,
             army: ArmyConfig::default(),
@@ -187,8 +185,6 @@ pub struct NarratorConfig {
     pub macro_interval: u64,
     /// 两条快讯之间的最小间隔（秒）
     pub event_gap: u64,
-    /// 播报密度：all（全部）/ important（默认，大事+要事）/ major（只播震撼级）
-    pub narrate_level: String,
     /// 震撼级事件是否把镜头切到当事势力（看完自动回全景）
     pub focus_on_event: bool,
     /// 冷场补白：这么久没有新事件就抛一句串场词，0 关闭
@@ -225,7 +221,6 @@ impl Default for NarratorConfig {
             volume: 0.8,
             macro_interval: 180,
             event_gap: 8,
-            narrate_level: "important".to_string(),
             focus_on_event: true,
             idle_interval: 30,
             narrate_types: crate::show::narrator::default_types(),
@@ -479,9 +474,18 @@ impl GiftNameBook {
             .filter_map(|id| self.names.get(id).map(|name| (id.clone(), Value::String(name.clone()))))
             .collect()
     }
+
+    /// 落盘用：保持「先来先留」的顺序
+    pub fn dump(&self) -> Vec<(String, String)> {
+        self.order
+            .iter()
+            .filter_map(|id| self.names.get(id).map(|name| (id.clone(), name.clone())))
+            .collect()
+    }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SeenGift {
     pub gift_id: String,
     pub gift_name: String,
@@ -509,8 +513,10 @@ pub struct AppState {
     pub changes: Mutex<VecDeque<Change>>,
     pub change_seq: AtomicU64,
     pub gift_names: Mutex<GiftNameBook>,
-    /// 直播中出现但未配置的礼物
+    /// 直播中出现过的礼物（含已配置的），重启后要还在，所以落盘
     pub seen_gifts: Mutex<Vec<SeenGift>>,
+    /// 礼物台账文件：data/gifts.json（记住 ID→名字、每个礼物出现次数）
+    pub gift_ledger: Option<PathBuf>,
     /// 已处理的礼物 event_id
     pub seen_event_ids: Mutex<SeenEvents>,
     /// 串行执行游戏写入
@@ -561,6 +567,37 @@ impl AppState {
         }
         let _ = std::fs::create_dir_all(&data_dir);
         let membership = MembershipStore::load(data_dir.join("membership.json"));
+
+        // 礼物台账：ID→名字、每个礼物在直播里出现过几次。
+        // 以前这两样只在内存里，重启就空，「直播中出现」永远不全。
+        let gift_ledger = Some(data_dir.join("gifts.json"));
+        let mut gift_names = GiftNameBook::default();
+        let mut seen_gifts: Vec<SeenGift> = Vec::new();
+        if let Some(path) = &gift_ledger {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if let Ok(saved) = serde_json::from_str::<Value>(&text) {
+                    if let Some(pairs) = saved.get("names").and_then(|v| v.as_array()) {
+                        for pair in pairs {
+                            let id = pair.get(0).and_then(|v| v.as_str()).unwrap_or("");
+                            let name = pair.get(1).and_then(|v| v.as_str()).unwrap_or("");
+                            gift_names.set(id, name);
+                        }
+                    }
+                    if let Some(items) = saved.get("seen").and_then(|v| v.as_array()) {
+                        for item in items {
+                            if let Ok(gift) = serde_json::from_value::<SeenGift>(item.clone()) {
+                                seen_gifts.push(gift);
+                            }
+                        }
+                    }
+                }
+            }
+            seen_gifts.sort_by_key(|item| item.last_at);
+            if seen_gifts.len() > SEEN_GIFT_LIMIT {
+                let excess = seen_gifts.len() - SEEN_GIFT_LIMIT;
+                seen_gifts.drain(0..excess);
+            }
+        }
         let service = GameService::new(config.debug_port);
         let state = Arc::new(Self {
             version: env!("CARGO_PKG_VERSION"),
@@ -576,8 +613,9 @@ impl AppState {
             live: Mutex::new(LiveState { started_at: 0, gift_count: 0 }),
             changes: Mutex::new(VecDeque::new()),
             change_seq: AtomicU64::new(0),
-            gift_names: Mutex::new(GiftNameBook::default()),
-            seen_gifts: Mutex::new(Vec::new()),
+            gift_names: Mutex::new(gift_names),
+            seen_gifts: Mutex::new(seen_gifts),
+            gift_ledger,
             seen_event_ids: Mutex::new(SeenEvents::default()),
             queue: SerialQueue::new(QUEUE_LIMIT),
             generation: Mutex::new(None),
@@ -777,6 +815,21 @@ impl AppState {
 
     pub fn note_gift_name(&self, gift_id: &str, gift_name: &str) {
         self.gift_names.lock().unwrap().set(gift_id, gift_name);
+        self.save_gift_ledger();
+    }
+
+    /// 礼物台账落盘。礼物事件不密集，直接同步写，省得丢。
+    pub fn save_gift_ledger(&self) {
+        let Some(path) = &self.gift_ledger else { return };
+        let names = self.gift_names.lock().unwrap().dump();
+        let seen = self.seen_gifts.lock().unwrap().clone();
+        let payload = json!({ "names": names, "seen": seen });
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(text) = serde_json::to_string_pretty(&payload) {
+            let _ = std::fs::write(path, text);
+        }
     }
 
     pub fn note_seen_gift(&self, gift_id: &str, display_name: &str, gift_name: &str) {
@@ -784,54 +837,68 @@ impl AppState {
             return;
         }
         let now = now_ms();
-        let mut seen = self.seen_gifts.lock().unwrap();
-        match seen.iter_mut().find(|item| item.gift_id == gift_id) {
-            Some(item) => {
-                item.count += 1;
-                if !gift_name.is_empty() {
-                    item.gift_name = gift_name.to_string();
+        {
+            let mut seen = self.seen_gifts.lock().unwrap();
+            match seen.iter_mut().find(|item| item.gift_id == gift_id) {
+                Some(item) => {
+                    item.count += 1;
+                    if !gift_name.is_empty() {
+                        item.gift_name = gift_name.to_string();
+                    }
+                    item.last_at = now;
                 }
-                item.last_at = now;
+                None => seen.push(SeenGift {
+                    gift_id: gift_id.to_string(),
+                    gift_name: gift_name.to_string(),
+                    count: 1,
+                    sample_viewer: display_name.to_string(),
+                    last_at: now,
+                }),
             }
-            None => seen.push(SeenGift {
-                gift_id: gift_id.to_string(),
-                gift_name: gift_name.to_string(),
-                count: 1,
-                sample_viewer: display_name.to_string(),
-                last_at: now,
-            }),
+            while seen.len() > SEEN_GIFT_LIMIT {
+                let oldest = seen
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, item)| item.last_at)
+                    .map(|(index, _)| index)
+                    .unwrap_or(0);
+                seen.remove(oldest);
+            }
         }
-        while seen.len() > SEEN_GIFT_LIMIT {
-            let oldest = seen
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, item)| item.last_at)
-                .map(|(index, _)| index)
-                .unwrap_or(0);
-            seen.remove(oldest);
-        }
+        self.save_gift_ledger();
     }
 
     pub fn remove_seen_gift(&self, gift_id: &str) {
         self.seen_gifts.lock().unwrap().retain(|item| item.gift_id != gift_id);
+        self.save_gift_ledger();
     }
 
-    /// 未配置礼物列表（已配置的不再展示）
+    /// 直播中出现过的礼物，已配置的也留着——主播要能看出「配的礼物到底有没有人送」。
+    /// `configured` 为 false 的才是需要点一下补配置的。
     pub fn seen_gifts_view(&self, rules: &Map<String, Value>) -> Vec<Value> {
         let mut seen = self.seen_gifts.lock().unwrap().clone();
         seen.sort_by_key(|item| Reverse(item.last_at));
         seen.into_iter()
-            .filter(|item| {
-                !rules.contains_key(&item.gift_id)
-                    && !(!item.gift_name.is_empty() && rules.contains_key(&item.gift_name))
-            })
             .map(|item| {
+                let action = rules
+                    .get(&item.gift_id)
+                    .or_else(|| {
+                        if item.gift_name.is_empty() {
+                            None
+                        } else {
+                            rules.get(&item.gift_name)
+                        }
+                    })
+                    .map(|value| value.as_str().unwrap_or("").to_string())
+                    .filter(|value| !value.is_empty());
                 json!({
                     "giftId": item.gift_id,
                     "giftName": item.gift_name,
                     "count": item.count,
                     "sampleViewer": item.sample_viewer,
                     "lastAt": item.last_at,
+                    "configured": action.is_some(),
+                    "action": action.unwrap_or_default(),
                 })
             })
             .collect()

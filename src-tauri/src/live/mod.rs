@@ -469,6 +469,11 @@ pub async fn execute_gift(
         state.live.lock().unwrap().gift_count += 1;
     }
     state.note_gift_name(&payload.gift_id, &payload.gift_name);
+    // 所有礼物都记一笔（含已配置的）：不然面板只能看见「没配的」，
+    // 配好的礼物到底有没有人送，主播无从判断。测试礼物不算。
+    if !from_test && !payload.gift_id.is_empty() {
+        state.note_seen_gift(&payload.gift_id, name, &payload.gift_name);
+    }
 
     let config = state.config_snapshot();
     let action = forced_action
@@ -482,7 +487,6 @@ pub async fn execute_gift(
         format!("{}（{}）", payload.gift_name, payload.gift_id)
     };
     let Some(action) = action else {
-        state.note_seen_gift(&payload.gift_id, name, &payload.gift_name);
         state.push_event(
             FmsEvent::new(kind, format!("未配置的礼物：{gift_label}（不执行操作）"))
                 .with_viewer(name)

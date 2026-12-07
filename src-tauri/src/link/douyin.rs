@@ -476,7 +476,10 @@ async fn handle_frame(state: &Arc<AppState>, ws: &mut Ws, data: &[u8]) -> std::r
                 } else if msg_id != 0 {
                     format!("msg-{msg_id}")
                 } else {
-                    format!("raw-{viewer_id}-{gift_id}-{repeat}")
+                    // 三级兜底：group_id / msg_id 都缺时，按 3 秒窗口合并同一人同一礼物。
+                    // 否则「连击 ×39」会被当成 39 次独立动作，观众配额直接刷穿。
+                    let bucket = crate::state::now_ms() / 3000;
+                    format!("burst-{viewer_id}-{gift_id}-{bucket}")
                 };
                 let state = state.clone();
                 tokio::spawn(async move {

@@ -657,6 +657,11 @@
     display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
     align-content: start; gap: 7px; padding: 0 2px 4px;
   }
+  /* 直播中出现过的礼物：未配置的可点，已配置的只做交代 */
+  #seenGifts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .seen-head { flex: 0 0 100%; font-size: 11px; color: var(--text-3); margin-top: 3px; }
+  .chip.chip-done { opacity: .5; cursor: default; }
+  .chip.chip-done:hover { background: rgba(255, 255, 255, .028); transform: none; }
   .chip {
     display: flex; align-items: center; gap: 6px;
     padding: 7px 10px; border-radius: 9px;
@@ -1339,8 +1344,8 @@
           <div class="card-head"><h2>设置礼物</h2></div>
           <div class="scroll-y" style="max-height:210px">
             <table>
-              <thead><tr><th>礼物 ID</th><th>触发动作</th><th></th></tr></thead>
-              <tbody id="giftRuleRows"><tr><td colspan="3" class="empty">暂无配置</td></tr></tbody>
+              <thead><tr><th>礼物</th><th>触发动作</th><th>出现</th><th></th></tr></thead>
+              <tbody id="giftRuleRows"><tr><td colspan="4" class="empty">暂无配置</td></tr></tbody>
             </table>
           </div>
           <div class="sub-block">
@@ -1579,6 +1584,14 @@ const GIFTS = {
   'mock.gift.reinforce': '援军礼物',
   'mock.gift.corruptionDown': '净化礼物',
   'mock.gift.ceasefire': '休战礼物',
+  // 真实直播间常见礼物：名字由直播里实际收到的礼物确认过，
+  // 观众再送一次也会自动更新成服务端最近一次给的名字。
+  '673': '小心心',
+  '685': '粉丝团灯牌',
+  '860': '为你闪耀',
+  '3992': '人气票',
+  '6937': '点亮粉丝团',
+  '3242': '入团卡',
 };
 
 const TAB_META = {
@@ -2490,6 +2503,9 @@ async function loadGifts() {
   }
   giftActions = data.actions || {};
   giftActionDetails = data.actionDetails || {};
+  for (const [id, name] of Object.entries(data.names || {})) {
+    if (id && name) giftNames[id] = name;
+  }
   for (const g of data.seen || []) {
     if (g.giftId && g.giftName) giftNames[g.giftId] = g.giftName;
   }
@@ -2511,17 +2527,26 @@ async function loadGifts() {
 
   const body = document.getElementById('giftRuleRows');
   const entries = Object.entries(data.rules || {});
+  const seenCount = new Map((data.seen || []).map((g) => [String(g.giftId), g.count]));
   if (!entries.length) {
-    body.innerHTML = '<tr><td colspan="3" class="empty">暂无配置</td></tr>';
+    body.innerHTML = '<tr><td colspan="4" class="empty">暂无配置</td></tr>';
   } else {
     body.innerHTML = '';
     for (const [giftId, action] of entries) {
       const tr = document.createElement('tr');
       const name = document.createElement('td');
-      name.innerHTML = `<span class="gift-id">${escapeHtml(giftId)}</span>`;
+      const giftLabel = giftNames[giftId] || GIFTS[giftId];
+      name.innerHTML = giftLabel
+        ? `${escapeHtml(giftLabel)} <span class="gift-id">${escapeHtml(giftId)}</span>`
+        : `<span class="gift-id">${escapeHtml(giftId)}</span>`;
       const act = document.createElement('td');
       act.textContent = (giftActions[action] || action) + (hostOnlySet.has(action) ? '（仅主播，观众不触发）' : '');
       act.title = giftActionDetails[action] || '';
+      const hits = document.createElement('td');
+      const n = seenCount.get(String(giftId));
+      hits.textContent = n ? `×${n}` : '—';
+      if (!n) hits.title = '这场还没人送过这个礼物';
+      hits.style.textAlign = 'right';
       const ops = document.createElement('td');
       ops.style.textAlign = 'right';
       const del = document.createElement('button');
@@ -2529,22 +2554,30 @@ async function loadGifts() {
       del.textContent = '删除';
       del.onclick = () => removeGiftRule(giftId);
       ops.appendChild(del);
-      tr.append(name, act, ops);
+      tr.append(name, act, hits, ops);
       body.appendChild(tr);
     }
   }
 
   const seenBox = document.getElementById('seenGifts');
   const seen = data.seen || [];
-  if (!seen.length) {
-    seenBox.textContent = '同 ID 会覆盖原映射';
+  const pending = seen.filter((g) => !g.configured);
+  if (!pending.length) {
+    seenBox.textContent = seen.length
+      ? `直播里出现过的 ${seen.length} 种礼物都已经配好了`
+      : '还没收到礼物：先连上直播间，让观众送一个，这里就会列出来';
   } else {
-    seenBox.innerHTML = '直播中出现但未配置：';
-    for (const g of seen.slice(0, 8)) {
+    seenBox.innerHTML = '';
+    const head = document.createElement('span');
+    head.className = 'seen-head';
+    head.textContent = `直播中出现、还没配置（${pending.length} 种，点一下把 ID 填进下面的输入框）：`;
+    seenBox.appendChild(head);
+    for (const g of pending.slice(0, 30)) {
       const chip = document.createElement('span');
       chip.className = 'chip';
-      chip.style.marginLeft = '5px';
-      chip.textContent = g.giftName ? `${g.giftName}（${g.giftId}）×${g.count}` : `${g.giftId} ×${g.count}`;
+      const label = g.giftName || GIFTS[g.giftId];
+      chip.textContent = label ? `${label}（${g.giftId}） ×${g.count}` : `${g.giftId} ×${g.count}`;
+      chip.title = g.sampleViewer ? `最后一次是「${g.sampleViewer}」送的，点一下填入` : '点一下把礼物 ID 填进去';
       chip.onclick = () => { document.getElementById('newGiftId').value = g.giftId; };
       seenBox.appendChild(chip);
     }

@@ -541,7 +541,7 @@ impl GameService {
         self.wrap(expr, fail).await
     }
 
-    /// 指定目标宣战（开战公投结算用）。
+    /// 指定目标宣战。观众「开战公投」已整体移除，这里留给主播手动开战用。
     pub async fn declare_war_on(&self, nation_id: u64, target_id: u64) -> Value {
         let expr = JS_WAR_ON
             .replace("__NOTICE_FN__", NOTICE_FN)

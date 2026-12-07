@@ -720,7 +720,6 @@ pub async fn api_narrator_set(
     volume: Option<f64>,
     macro_interval: Option<f64>,
     event_gap: Option<f64>,
-    narrate_level: Option<String>,
     narrate_types: Option<Vec<String>>,
     idle_interval: Option<f64>,
     focus_on_event: Option<bool>,
@@ -761,12 +760,6 @@ pub async fn api_narrator_set(
             }
             if let Some(v) = speed {
                 n.speed = v;
-            }
-            if let Some(v) = narrate_level {
-                let key = v.trim().to_ascii_lowercase();
-                if matches!(key.as_str(), "all" | "important" | "major") {
-                    n.narrate_level = key;
-                }
             }
             if let Some(types) = &narrate_types {
                 // 只认白名单里的事件键 + viewer；全空就当「事件一条都不播」，让取消勾选真的生效
