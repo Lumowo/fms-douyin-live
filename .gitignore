@@ -4,3 +4,5 @@ src-tauri/gen/schemas/
 data/
 .screenshots/
 *.log
+
+public/*.bak-*
