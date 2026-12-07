@@ -1385,6 +1385,15 @@
             </select>
             <div class="hint mt">震撼级事件（宣战、灭国）会插到队头，不等满间隔就开口；同类事件连刷只念一条。</div>
 
+            <div class="sub-title mt">播报哪些内容</div>
+            <div class="row" style="gap:16px;flex-wrap:wrap">
+              <label style="display:flex;align-items:center;gap:6px"><input id="groupWar" type="checkbox" style="width:auto" checked /> 军事冲突</label>
+              <label style="display:flex;align-items:center;gap:6px"><input id="groupDiplomacy" type="checkbox" style="width:auto" checked /> 外交纵横</label>
+              <label style="display:flex;align-items:center;gap:6px"><input id="groupDomestic" type="checkbox" style="width:auto" checked /> 朝堂内政</label>
+              <label style="display:flex;align-items:center;gap:6px"><input id="groupViewer" type="checkbox" style="width:auto" checked /> 观众互动</label>
+            </div>
+            <div class="hint">军事＝宣战/停战/围城/灭国/内乱；外交＝同盟/附庸/贸易；朝堂＝改朝换代/变法/君主更迭；观众互动＝进场欢迎与礼物播报。四类全关则只念宏观局势。</div>
+
             <label class="mt">语音引擎</label>
             <select id="narratorBackend">
               <option value="edge">Edge 神经语音 · 音质好，联网即用，无需下载</option>
@@ -2103,6 +2112,13 @@ function applyNarratorConfig(cfg) {
   document.getElementById('narratorIdle').value = String(cfg.idleInterval ?? 30);
   document.getElementById('narratorSpeed').value = String(cfg.speed ?? 1);
   document.getElementById('narratorLevel').value = cfg.narrateLevel || 'important';
+  {
+    const groups = Array.isArray(cfg.narrateGroups) && cfg.narrateGroups.length ? cfg.narrateGroups : ['war', 'diplomacy', 'domestic', 'viewer'];
+    document.getElementById('groupWar').checked = groups.includes('war');
+    document.getElementById('groupDiplomacy').checked = groups.includes('diplomacy');
+    document.getElementById('groupDomestic').checked = groups.includes('domestic');
+    document.getElementById('groupViewer').checked = groups.includes('viewer');
+  }
   document.getElementById('narratorBackend').value = cfg.ttsBackend || 'edge';
   document.getElementById('narratorEdgeVoice').value = cfg.edgeVoice || 'zh-CN-YunxiNeural';
   document.getElementById('narratorFallback').checked = cfg.ttsFallback !== false;
@@ -2137,6 +2153,9 @@ async function saveNarrator() {
     idleInterval: Number(document.getElementById('narratorIdle').value),
     eventGap: Number(document.getElementById('narratorGap').value),
     narrateLevel: document.getElementById('narratorLevel').value,
+    narrateGroups: ['war', 'diplomacy', 'domestic', 'viewer'].filter((name) =>
+      document.getElementById(`group${name[0].toUpperCase()}${name.slice(1)}`)?.checked
+    ),
     ttsBackend: document.getElementById('narratorBackend').value,
     edgeVoice: document.getElementById('narratorEdgeVoice').value,
     ttsFallback: document.getElementById('narratorFallback').checked,

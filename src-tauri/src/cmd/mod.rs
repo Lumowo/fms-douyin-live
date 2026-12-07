@@ -641,6 +641,9 @@ pub async fn api_narrator_set(
     macro_interval: Option<f64>,
     event_gap: Option<f64>,
     narrate_level: Option<String>,
+    narrate_groups: Option<Vec<String>>,
+    idle_interval: Option<f64>,
+    focus_on_event: Option<bool>,
     tts_backend: Option<String>,
     edge_voice: Option<String>,
     tts_fallback: Option<bool>,
@@ -684,6 +687,21 @@ pub async fn api_narrator_set(
                 if matches!(key.as_str(), "all" | "important" | "major") {
                     n.narrate_level = key;
                 }
+            }
+            if let Some(groups) = &narrate_groups {
+                // 只认这四个键；全空就当「都不播」，让主播的取消勾选真的生效
+                let cleaned: Vec<String> = groups
+                    .iter()
+                    .map(|g| g.trim().to_ascii_lowercase())
+                    .filter(|g| matches!(g.as_str(), "war" | "diplomacy" | "domestic" | "viewer"))
+                    .collect();
+                n.narrate_groups = cleaned;
+            }
+            if let Some(v) = idle_interval {
+                n.idle_interval = v.round().max(0.0) as u64;
+            }
+            if let Some(v) = focus_on_event {
+                n.focus_on_event = v;
             }
             if let Some(v) = tts_backend {
                 let key = v.trim().to_ascii_lowercase();

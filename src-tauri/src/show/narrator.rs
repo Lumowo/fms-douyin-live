@@ -305,13 +305,29 @@ fn tone_for(kind: &str) -> &'static str {
     }
 }
 
-fn should_narrate(event: &Value, level: &str) -> bool {
+fn should_narrate(event: &Value, level: &str, groups: &[String]) -> bool {
     let important = event.get("important").and_then(|v| v.as_bool()).unwrap_or(false);
     let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
     if !important && !EVENT_WHITELIST.contains(&kind) {
         return false;
     }
+    if !groups.is_empty() && !groups.iter().any(|g| g == group_of(kind)) {
+        return false;
+    }
     tier_of(kind, important) >= min_tier(level)
+}
+
+/// 事件归到哪一类播报：主播可以按类关，不必在二十几种事件里挑。
+fn group_of(kind: &str) -> &'static str {
+    match kind {
+        "war_declared" | "war_ended" | "peace_settled" | "capital_fallen"
+        | "capital_fall_civil_war" | "rebellion_started" | "civil_war_started"
+        | "vassal_rebellion_started" | "nation_destroyed" => "war",
+        "alliance_formed" | "alliance_dissolved" | "vassal_established" | "trade_agreement_signed" => {
+            "diplomacy"
+        }
+        _ => "domestic",
+    }
 }
 
 fn ensure_sentence(text: &str) -> String {
@@ -541,7 +557,7 @@ async fn tick(state: &Arc<AppState>) {
                     continue;
                 }
                 rt.remember(id);
-                if !should_narrate(event, &cfg.narrate_level) {
+                if !should_narrate(event, &cfg.narrate_level, &cfg.narrate_groups) {
                     continue;
                 }
                 let Some(item) = build_event_item(&mut rt, event) else { continue };
@@ -830,6 +846,10 @@ pub fn queue_viewer(state: &Arc<AppState>, text: String, tone: &str) -> bool {
     if !cfg.enabled || text.trim().is_empty() {
         return false;
     }
+    // 观众互动也归主播开关管：不想念进场欢迎就把「观众互动」关掉
+    if !cfg.narrate_groups.is_empty() && !cfg.narrate_groups.iter().any(|g| g == "viewer") {
+        return false;
+    }
     let item = NarrateItem {
         id: format!("live-{}", now_ms()),
         kind: "viewer".to_string(),
@@ -860,6 +880,15 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// 四类全开，测试「分组筛选」以外的规则时用它当默认值
+    fn all_groups() -> Vec<String> {
+        vec![
+            "war".to_string(),
+            "diplomacy".to_string(),
+            "domestic".to_string(),
+            "viewer".to_string(),
+        ]
+    }
     fn ev(kind: &str, important: bool) -> Value {
         json!({ "id": format!("e-{kind}-{important}"), "type": kind, "text": kind, "important": important })
     }
@@ -876,21 +905,21 @@ mod tests {
     #[test]
     fn level_filters_by_tier() {
         // all：三种都播
-        assert!(should_narrate(&ev("trade_agreement_signed", false), "all"));
-        assert!(should_narrate(&ev("alliance_formed", false), "all"));
-        assert!(should_narrate(&ev("war_declared", false), "all"));
+        assert!(should_narrate(&ev("trade_agreement_signed", false), "all", &all_groups()));
+        assert!(should_narrate(&ev("alliance_formed", false), "all", &all_groups()));
+        assert!(should_narrate(&ev("war_declared", false), "all", &all_groups()));
         // important（默认）：贸易协定不播
-        assert!(!should_narrate(&ev("trade_agreement_signed", false), "important"));
-        assert!(should_narrate(&ev("alliance_formed", false), "important"));
+        assert!(!should_narrate(&ev("trade_agreement_signed", false), "important", &all_groups()));
+        assert!(should_narrate(&ev("alliance_formed", false), "important", &all_groups()));
         // major：只播震撼级
-        assert!(!should_narrate(&ev("alliance_formed", false), "major"));
-        assert!(should_narrate(&ev("war_declared", false), "major"));
+        assert!(!should_narrate(&ev("alliance_formed", false), "major", &all_groups()));
+        assert!(should_narrate(&ev("war_declared", false), "major", &all_groups()));
     }
 
     #[test]
     fn whitelist_still_applies() {
-        assert!(!should_narrate(&ev("something_unknown", false), "all"));
-        assert!(should_narrate(&ev("something_unknown", true), "all"));
+        assert!(!should_narrate(&ev("something_unknown", false), "all", &all_groups()));
+        assert!(should_narrate(&ev("something_unknown", true), "all", &all_groups()));
     }
 
     #[test]
@@ -1045,5 +1074,18 @@ mod variant_tests {
             last = line;
         }
         assert_eq!(seen.len(), IDLE_LINES.len(), "所有串场词都该轮到");
+    }
+
+    #[test]
+    fn 按类别关掉之后该类不播() {
+        let mk = |kind: &str, important: bool| {
+            json!({ "id": format!("g-{kind}-{important}"), "type": kind, "text": kind, "important": important })
+        };
+        let war_only = vec!["war".to_string()];
+        assert!(should_narrate(&mk("war_declared", false), "important", &war_only));
+        assert!(!should_narrate(&mk("alliance_formed", false), "important", &war_only), "外交被关掉");
+        assert!(!should_narrate(&mk("leader_died", false), "important", &war_only), "朝堂被关掉");
+        // 全空 = 不筛（老配置没有这个字段时不至于一条都不播）
+        assert!(should_narrate(&mk("leader_died", true), "important", &[]));
     }
 }

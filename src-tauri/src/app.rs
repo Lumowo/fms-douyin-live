@@ -1,6 +1,7 @@
 //! Tauri 桌面壳：窗口创建、托盘、单实例、日志。
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,9 @@ use tauri::{
 
 use crate::state::AppState;
 
+/// 所有窗口必须用同一套 WebView2 参数：同一个用户数据目录下参数不一致，
+/// 后建的窗口会直接创建失败（0x8007139F）。所以音效自动播放这条要四个窗口一起给。
+const BROWSER_ARGS: &str = "--autoplay-policy=no-user-gesture-required";
 const TRAY_ICON: &[u8] = include_bytes!("../icons/32x32.png");
 const WINDOW_ICON: &[u8] = include_bytes!("../icons/128x128.png");
 
@@ -49,6 +53,8 @@ const SHELL_SCRIPT: &str = r#"
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static LAST_LAYOUT_SAVE: Mutex<Option<Instant>> = Mutex::new(None);
+/// 浮窗恢复完成前不要写 open 列表，否则启动瞬间的窗口事件会把记录清空
+static RESTORED_FLOATING: AtomicBool = AtomicBool::new(false);
 
 // ═══════════════════════════════════════════════════════════════
 // 日志
@@ -101,6 +107,8 @@ struct WindowLayout {
     overlay: Option<WindowBox>,
     gifts: Option<WindowBox>,
     board: Option<WindowBox>,
+    /// 关闭程序时还开着的浮窗（下次启动照原样摆回来）
+    open: Vec<String>,
 }
 
 fn layout_path() -> PathBuf {
@@ -145,6 +153,13 @@ fn save_layout(app: &AppHandle, force: bool) {
             };
             *slot = Some(box_);
         }
+    }
+    if RESTORED_FLOATING.load(Ordering::SeqCst) {
+        layout.open = ["overlay", "gifts", "board", "subtitle"]
+            .into_iter()
+            .filter(|label| app.get_webview_window(label).is_some())
+            .map(|label| label.to_string())
+            .collect();
     }
     if let Ok(text) = serde_json::to_string_pretty(&layout) {
         let _ = std::fs::write(layout_path(), format!("{text}\n"));
@@ -208,9 +223,9 @@ fn create_main_window(app: &AppHandle) -> Result<(), String> {
         // 与页面底色一致，避免 WebView 首帧前的深色闪屏
         .background_color(Color(245, 246, 248, 255))
         .data_directory(webview_data_dir())
-        .initialization_script(SHELL_SCRIPT)
         // 解说的音效是程序自动播的，没有用户点击，必须关掉自动播放限制
-        .additional_browser_args("--autoplay-policy=no-user-gesture-required")
+        .additional_browser_args(BROWSER_ARGS)
+        .initialization_script(SHELL_SCRIPT)
         // 页面渲染完成前不显示窗口，避免看到未绘制的黑底
         .visible(false)
         .on_page_load(|w, payload| {
@@ -256,6 +271,7 @@ pub(crate) fn open_overlay(app: &AppHandle) -> Result<(), String> {
         .min_inner_size(260.0, 260.0)
         .shadow(false)
         .data_directory(webview_data_dir())
+        .additional_browser_args(BROWSER_ARGS)
         .initialization_script(SHELL_SCRIPT)
         .visible(false)
         .build()
@@ -297,7 +313,7 @@ pub(crate) fn open_subtitle(app: &AppHandle) -> Result<(), String> {
         .resizable(false)
         .shadow(false)
         .data_directory(webview_data_dir())
-        .additional_browser_args("--autoplay-policy=no-user-gesture-required")
+        .additional_browser_args(BROWSER_ARGS)
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
@@ -333,6 +349,7 @@ pub(crate) fn open_gifts(app: &AppHandle) -> Result<(), String> {    if let Some
         .min_inner_size(260.0, 260.0)
         .shadow(false)
         .data_directory(webview_data_dir())
+        .additional_browser_args(BROWSER_ARGS)
         .initialization_script(SHELL_SCRIPT)
         .visible(false)
         .build()
@@ -373,6 +390,7 @@ pub(crate) fn open_board(app: &AppHandle) -> Result<(), String> {
         .min_inner_size(220.0, 200.0)
         .shadow(false)
         .data_directory(webview_data_dir())
+        .additional_browser_args(BROWSER_ARGS)
         .initialization_script(SHELL_SCRIPT)
         .visible(false)
         .build()
@@ -613,6 +631,28 @@ fn run_inner(config_path: Option<PathBuf>) -> Result<(), String> {
 
             create_main_window(app.handle())?;
             log_line("setup: 主窗口已创建".to_string());
+            // 上次关程序时开着的浮窗，按记录摆回来：直播中途重启不用再一个个点
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1000));
+                    let saved = load_layout().open;
+                    for label in saved {
+                        let opened = match label.as_str() {
+                            "overlay" => open_overlay(&handle),
+                            "gifts" => open_gifts(&handle),
+                            "board" => open_board(&handle),
+                            "subtitle" => open_subtitle(&handle),
+                            _ => Ok(()),
+                        };
+                        if let Err(err) = opened {
+                            log_line(format!("恢复浮窗 {label} 失败：{err}"));
+                        }
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    RESTORED_FLOATING.store(true, Ordering::SeqCst);
+                });
+            }
             create_tray(app.handle())?;
             log_line("setup: 托盘已创建，启动完成".to_string());
             Ok(())

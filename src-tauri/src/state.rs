@@ -165,6 +165,8 @@ pub struct NarratorConfig {
     pub focus_on_event: bool,
     /// 冷场补白：这么久没有新事件就抛一句串场词，0 关闭
     pub idle_interval: u64,
+    /// 播哪些类别：war（军事）/ diplomacy（外交）/ domestic（朝堂）/ viewer（观众互动）
+    pub narrate_groups: Vec<String>,
     /// 语音后端：edge（默认，联网神经语音）/ sovits（可克隆音色）/ system（系统兜底）
     pub tts_backend: String,
     /// Edge 音色名，如 zh-CN-YunxiNeural
@@ -198,6 +200,12 @@ impl Default for NarratorConfig {
             narrate_level: "important".to_string(),
             focus_on_event: true,
             idle_interval: 30,
+            narrate_groups: vec![
+                "war".to_string(),
+                "diplomacy".to_string(),
+                "domestic".to_string(),
+                "viewer".to_string(),
+            ],
             tts_backend: "edge".to_string(),
             edge_voice: "zh-CN-YunxiNeural".to_string(),
             tts_fallback: true,
