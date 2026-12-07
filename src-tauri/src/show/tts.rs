@@ -11,6 +11,19 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+/// 子进程一律不开控制台窗口：直播时闪一个黑框，比不播解说还难看。
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn hidden(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -502,13 +515,13 @@ $s.Dispose()"#,
         text = ps_quote(text)
     );
 
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_command(&script)])
+    let mut cmd = Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_command(&script)])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| format!("启动系统语音失败: {e}"))?;
+        .stderr(Stdio::piped());
+    hidden(&mut cmd);
+    let out = cmd.output().map_err(|e| format!("启动系统语音失败: {e}"))?;
 
     if out.status.success() {
         Ok(())
@@ -535,12 +548,13 @@ fn temp_file(ext: &str) -> PathBuf {
 pub fn stop_playback() {
     let pid = PLAYER_PID.swap(0, Ordering::SeqCst);
     if pid != 0 {
-        let _ = Command::new("taskkill")
-            .args(["/F", "/T", "/PID", &pid.to_string()])
+        let mut kill = Command::new("taskkill");
+        kill.args(["/F", "/T", "/PID", &pid.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+            .stderr(Stdio::null());
+        hidden(&mut kill);
+        let _ = kill.status();
     }
 }
 
@@ -568,13 +582,13 @@ $p.Close()"#,
         path = ps_quote(&path.to_string_lossy()),
     );
 
-    let child = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_command(&script)])
+    let mut cmd = Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_command(&script)])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("启动播放器失败：{e}"))?;
+        .stderr(Stdio::null());
+    hidden(&mut cmd);
+    let child = cmd.spawn().map_err(|e| format!("启动播放器失败：{e}"))?;
 
     let pid = child.id();
     PLAYER_PID.store(pid, Ordering::SeqCst);
