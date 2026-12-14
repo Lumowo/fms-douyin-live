@@ -439,6 +439,7 @@ fn run_inner(config_path: Option<PathBuf>) -> Result<(), String> {
             crate::commands::api_douyin_stop,
             crate::commands::api_shell,
             crate::commands::api_shell_set,
+            crate::commands::api_overlay_set,
             // AI 解说
             crate::commands::api_narrator,
             crate::commands::api_narrator_set,

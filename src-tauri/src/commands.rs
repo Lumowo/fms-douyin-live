@@ -140,8 +140,37 @@ pub async fn api_state(state: State<'_, std::sync::Arc<AppState>>) -> Result<Val
         "douyin": douyin::status(&state),
         "narrator": narrator,
         "tts": tts,
+        "overlay": { "fontScale": config.overlay.scale() },
         "events": events,
     }))
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 悬浮窗外观（字号）
+// ═══════════════════════════════════════════════════════════════
+
+#[tauri::command]
+pub async fn api_overlay_set(
+    state: State<'_, std::sync::Arc<AppState>>,
+    font_scale: Option<f64>,
+) -> Result<Value, String> {
+    if let Some(value) = font_scale {
+        if !value.is_finite() {
+            return Ok(json!({ "ok": false, "error": "字号倍率需要是数字" }));
+        }
+        let snapshot = {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.overlay.font_scale = value;
+            // 夹到 0.75–2.5 并保留两位，config.json 里存的就是实际生效值
+            cfg.overlay.font_scale = cfg.overlay.scale();
+            cfg.clone()
+        };
+        state.save_config(&snapshot);
+    }
+    let scale = state.config_snapshot().overlay.scale();
+    // 通知已打开的悬浮窗立即生效，不必等下一次轮询
+    state.emit_custom("fms-overlay-style", json!({ "fontScale": scale }));
+    Ok(json!({ "ok": true, "fontScale": scale }))
 }
 
 // ═══════════════════════════════════════════════════════════════

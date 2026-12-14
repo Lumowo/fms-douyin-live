@@ -4,6 +4,8 @@
 <meta charset="utf-8" />
 <title>互动动态</title>
 <style>
+  /* --ov-s：字号倍率，由主控台「互动面板字号」或 Ctrl+滚轮 调节 */
+  :root { --ov-s: 1.2; }
   * { box-sizing: border-box; }
   html, body {
     margin: 0;
@@ -39,7 +41,7 @@
     align-items: center;
     justify-content: center;
     margin-bottom: 8px;
-    font-size: 18px;
+    font-size: calc(18px * var(--ov-s));
     font-weight: 700;
     letter-spacing: .06em;
     color: #f0cd8b;
@@ -51,7 +53,7 @@
     left: 0;
     top: 50%;
     transform: translateY(-50%);
-    font-size: 13px;
+    font-size: calc(13px * var(--ov-s));
     letter-spacing: 0;
     color: rgba(232, 195, 122, .55);
     opacity: 0;
@@ -67,7 +69,7 @@
     border: 0;
     background: transparent;
     color: #9b9384;
-    font-size: 13px;
+    font-size: calc(13px * var(--ov-s));
     line-height: 1;
     padding: 3px 6px;
     border-radius: 5px;
@@ -81,7 +83,7 @@
   .head .close:hover { background: #b8392c; color: #fff; }
 
   #warn {
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--ov-s));
     letter-spacing: .08em;
     color: #ff9d92;
     margin: 0 0 6px;
@@ -124,7 +126,7 @@
     border-radius: 999px;
     background: rgba(26, 21, 14, .94);
     color: #f0cd8b;
-    font-size: 12px;
+    font-size: calc(12px * var(--ov-s));
     font-family: inherit;
     cursor: pointer;
     -webkit-app-region: no-drag;
@@ -136,8 +138,8 @@
   .row {
     display: flex;
     align-items: flex-start;
-    gap: 7px;
-    font-size: 13px;
+    gap: calc(7px * var(--ov-s));
+    font-size: calc(13px * var(--ov-s));
     font-weight: 500;
     line-height: 1.45;
     text-shadow: 0 1px 2px rgba(0, 0, 0, .75);
@@ -145,10 +147,10 @@
     flex: 0 0 auto;
   }
   .row .dot {
-    width: 5px;
-    height: 5px;
-    flex: 0 0 5px;
-    margin-top: 5px;
+    width: calc(5px * var(--ov-s));
+    height: calc(5px * var(--ov-s));
+    flex: 0 0 calc(5px * var(--ov-s));
+    margin-top: calc(5px * var(--ov-s));
     border-radius: 50%;
     background: #e0b872;
     opacity: .75;
@@ -175,7 +177,7 @@
     align-items: center;
     justify-content: center;
     border-top: 1px dashed rgba(224, 184, 114, 0.16);
-    font-size: 13px;
+    font-size: calc(13px * var(--ov-s));
     letter-spacing: .12em;
     color: rgba(255, 255, 255, .3);
   }
@@ -243,6 +245,32 @@ const jump = document.getElementById('jump');
 const seen = new Set();
 let seeded = false;
 
+// ── 字号倍率：主控台「互动面板字号」写入配置，这里负责即时应用 ──
+const SCALE_MIN = 0.75;
+const SCALE_MAX = 2.5;
+let scale = 1.2;
+
+function clampScale(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return scale;
+  return Math.min(SCALE_MAX, Math.max(SCALE_MIN, Math.round(n * 100) / 100));
+}
+
+function applyScale(v) {
+  scale = clampScale(v);
+  document.documentElement.style.setProperty('--ov-s', String(scale));
+  // 字号变大后重新贴底，避免停在旧位置
+  if (atBottom()) scrollToBottom();
+}
+
+let saveScaleTimer = 0;
+function saveScale() {
+  clearTimeout(saveScaleTimer);
+  saveScaleTimer = setTimeout(() => {
+    tauriInvoke('api_overlay_set', { fontScale: scale }).catch(() => {});
+  }, 260);
+}
+
 function atBottom() {
   return list.scrollHeight - list.scrollTop - list.clientHeight < 20;
 }
@@ -293,6 +321,7 @@ async function loadStatus() {
   try {
     const s = await tauriInvoke('api_state');
     warn.classList.toggle('on', !s.connected);
+    if (s.overlay && s.overlay.fontScale != null) applyScale(s.overlay.fontScale);
     if (!seeded && Array.isArray(s.events)) {
       seeded = true;
       for (const e of s.events) appendEvent(e);
@@ -342,6 +371,31 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') tauriInvoke('overlay_close');
 });
 
+// 直播中调字号：Ctrl + 滚轮 / Ctrl + 加号减号，改完自动记住
+document.addEventListener('wheel', (event) => {
+  if (!event.ctrlKey) return;
+  event.preventDefault();
+  applyScale(scale + (event.deltaY < 0 ? 0.05 : -0.05));
+  saveScale();
+}, { passive: false });
+
+document.addEventListener('keydown', (event) => {
+  if (!event.ctrlKey) return;
+  if (event.key === '=' || event.key === '+') {
+    event.preventDefault();
+    applyScale(scale + 0.05);
+    saveScale();
+  } else if (event.key === '-' || event.key === '_') {
+    event.preventDefault();
+    applyScale(scale - 0.05);
+    saveScale();
+  } else if (event.key === '0') {
+    event.preventDefault();
+    applyScale(1.2);
+    saveScale();
+  }
+});
+
 // 透明无边框窗口拖拽：.head 区域
 document.addEventListener('mousedown', (event) => {
   if (event.button !== 0) return;
@@ -360,6 +414,14 @@ window.__TAURI__.event.listen('fms-event', (event) => {
   if (entry.kind === 'system') loadStatus();
 }).catch((err) => {
   console.error('FMS: 事件监听注册失败', err);
+});
+
+// 主控台改了字号，立刻同步过来
+window.__TAURI__.event.listen('fms-overlay-style', (event) => {
+  const payload = event.payload || {};
+  if (payload.fontScale != null) applyScale(payload.fontScale);
+}).catch((err) => {
+  console.error('FMS: 字号事件监听注册失败', err);
 });
 
 loadStatus();

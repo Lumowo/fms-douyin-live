@@ -45,6 +45,7 @@ pub struct Config {
     pub like_reward: LikeRewardConfig,
     pub auto_start_game: bool,
     pub narrator: NarratorConfig,
+    pub overlay: OverlayConfig,
 }
 
 impl Default for Config {
@@ -64,6 +65,7 @@ impl Default for Config {
             like_reward: LikeRewardConfig::default(),
             auto_start_game: false,
             narrator: NarratorConfig::default(),
+            overlay: OverlayConfig::default(),
         }
     }
 }
@@ -106,6 +108,32 @@ pub struct DouyinConfig {
     pub room_id: String,
     pub host: String,
     pub cookie: String,
+}
+
+/// 直播悬浮窗（互动动态）外观配置。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OverlayConfig {
+    /// 字号倍率：1.0 对应基础 13px，直播可放大到 2.5
+    pub font_scale: f64,
+}
+
+impl Default for OverlayConfig {
+    fn default() -> Self {
+        Self { font_scale: 1.2 }
+    }
+}
+
+impl OverlayConfig {
+    /// 夹在 0.75–2.5 之间，非数值回落到默认值
+    pub fn scale(&self) -> f64 {
+        if self.font_scale.is_finite() {
+            (self.font_scale * 100.0).round() / 100.0
+        } else {
+            1.2
+        }
+        .clamp(0.75, 2.5)
+    }
 }
 
 /// AI 解说配置：轮询游戏事件 → 生成解说词 → GPT-SoVITS 合成 → 本机扬声器播放。

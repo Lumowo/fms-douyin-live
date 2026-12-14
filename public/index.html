@@ -978,6 +978,29 @@
             </label>
             <button class="btn primary full mt" id="saveShell">保存</button>
             <div class="hint mt">开机自启写入当前用户注册表；自动启动游戏仅在互动台自己启动服务时生效。</div>
+
+            <div class="sub-block">
+              <div class="sub-title">互动面板（直播悬浮窗）字号</div>
+              <div class="row">
+                <div class="grow">
+                  <label>字号倍率</label>
+                  <input id="overlayScale" type="number" min="0.75" max="2.5" step="0.05" value="1.2" />
+                </div>
+                <div class="grow">
+                  <label>快捷档位</label>
+                  <div class="row" style="gap:6px">
+                    <button class="btn" type="button" data-ov-scale="1">紧凑</button>
+                    <button class="btn" type="button" data-ov-scale="1.2">标准</button>
+                    <button class="btn" type="button" data-ov-scale="1.45">大</button>
+                    <button class="btn" type="button" data-ov-scale="1.8">超大</button>
+                  </div>
+                </div>
+              </div>
+              <input id="overlayScaleRange" type="range" min="0.75" max="2.5" step="0.05" value="1.2"
+                     style="width:100%;margin-top:12px;accent-color:var(--accent)" />
+              <button class="btn primary full mt" id="saveOverlayScale">应用字号</button>
+              <div class="hint mt" id="overlayScaleHint">1.2 为默认，数字越大字越大。直播中也能在悬浮窗里按住 Ctrl 滚轮（或 Ctrl + / -）直接调，松手即保存。</div>
+            </div>
           </div>
         </div>
       </section>
@@ -1102,6 +1125,7 @@ async function loadState() {
     renderLikeReward(state.likeReward);
     renderNarrator(state.narrator);
     renderTts(state.tts);
+    renderOverlayScale(state.overlay);
     if (!window.__logRendered && state.events?.length) {
       renderLog(state.events);
       window.__logRendered = true;
@@ -1774,6 +1798,59 @@ document.getElementById('saveShell').onclick = async () => {
   }
   loadState();
 };
+
+// ── 互动面板（悬浮窗）字号 ──
+const OVERLAY_SCALE_MIN = 0.75;
+const OVERLAY_SCALE_MAX = 2.5;
+const OVERLAY_SCALE_DEFAULT = 1.2;
+
+function clampOverlayScale(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return OVERLAY_SCALE_DEFAULT;
+  return Math.min(OVERLAY_SCALE_MAX, Math.max(OVERLAY_SCALE_MIN, Math.round(n * 100) / 100));
+}
+
+function setOverlayScaleInputs(value) {
+  const num = document.getElementById('overlayScale');
+  const range = document.getElementById('overlayScaleRange');
+  const hint = document.getElementById('overlayScaleHint');
+  if (num) num.value = String(value);
+  if (range) range.value = String(value);
+  if (hint) hint.textContent = `当前 ${value.toFixed(2)}（约 ${(13 * value).toFixed(1)}px 正文）。直播中也能在悬浮窗里按住 Ctrl 滚轮，或 Ctrl + / - 直接调，松手即保存。`;
+}
+
+function renderOverlayScale(overlay) {
+  if (!overlay || overlay.fontScale == null) return;
+  const active = document.activeElement;
+  // 正在拖滑块或输数字时不要被轮询回写打断
+  if (active && (active.id === 'overlayScale' || active.id === 'overlayScaleRange')) return;
+  setOverlayScaleInputs(clampOverlayScale(overlay.fontScale));
+}
+
+let overlaySaveTimer = 0;
+function saveOverlayScale(value, immediate = false) {
+  const v = clampOverlayScale(value);
+  setOverlayScaleInputs(v);
+  clearTimeout(overlaySaveTimer);
+  const run = async () => {
+    const data = await tauriInvoke('api_overlay_set', { fontScale: v }).catch(() => null);
+    if (!data) return;
+    if (data.ok === false) alert(data.error || '字号保存失败');
+    else setOverlayScaleInputs(clampOverlayScale(data.fontScale));
+  };
+  if (immediate) run();
+  else overlaySaveTimer = setTimeout(run, 260);
+}
+
+document.getElementById('overlayScale').onchange = (e) => saveOverlayScale(e.target.value, true);
+document.getElementById('overlayScaleRange').oninput = (e) => saveOverlayScale(e.target.value);
+document.querySelectorAll('[data-ov-scale]').forEach((btn) => {
+  btn.onclick = () => saveOverlayScale(btn.dataset.ovScale, true);
+});
+document.getElementById('saveOverlayScale').onclick = () => {
+  saveOverlayScale(document.getElementById('overlayScale').value, true);
+};
+setOverlayScaleInputs(OVERLAY_SCALE_DEFAULT);
 
 document.getElementById('saveNarrator').onclick = saveNarrator;
 document.getElementById('testNarrator').onclick = testNarrator;
