@@ -4,3 +4,14 @@ src-tauri/gen/schemas/
 data/
 .screenshots/
 *.log
+
+# 本机配置不进版本库，模板见 config.example.json
+/config.json
+
+# 系统 / 编辑器杂项
+*.pdb
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/

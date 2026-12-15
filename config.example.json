@@ -1,0 +1,44 @@
+{
+  "gameExe": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\FantasyMapSimulator\\v2\\FantasyMapSimulator.exe",
+  "debugPort": 9222,
+  "serverPort": 8787,
+  "joinKeywords": [
+    "加入"
+  ],
+  "giftRules": {
+    "mock.gift.reinforce": "placeArmy",
+    "mock.gift.corruptionDown": "lowerCorruption",
+    "mock.gift.ceasefire": "ceasefire"
+  },
+  "army": {
+    "count": 1.0,
+    "unitKey": ""
+  },
+  "douyin": {
+    "roomId": "",
+    "host": "",
+    "cookie": ""
+  },
+  "likeReward": {
+    "threshold": 100,
+    "cooldownSeconds": 60
+  },
+  "autoStartGame": false,
+  "narrator": {
+    "enabled": false,
+    "voice": true,
+    "volume": 0.8,
+    "macroInterval": 180,
+    "eventGap": 8,
+    "ttsUrl": "http://127.0.0.1:9880/tts",
+    "refAudio": "",
+    "promptText": "",
+    "promptLang": "zh",
+    "textLang": "zh",
+    "speed": 1.0,
+    "installDir": ""
+  },
+  "overlay": {
+    "fontScale": 1.2
+  }
+}

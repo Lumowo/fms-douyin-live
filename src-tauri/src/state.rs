@@ -495,7 +495,7 @@ impl AppState {
         let membership = MembershipStore::load(data_dir.join("membership.json"));
         let service = GameService::new(config.debug_port);
         let state = Arc::new(Self {
-            version: "0.3.0",
+            version: env!("CARGO_PKG_VERSION"),
             connected: AtomicBool::new(false),
             config: Mutex::new(config),
             events: Mutex::new(Vec::new()),
