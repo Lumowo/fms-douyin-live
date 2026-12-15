@@ -38,6 +38,14 @@
 | 运行时 | WebView2 Runtime（Win11 自带） |
 | 开发 | Rust stable（MSVC 工具链）、Node.js 18+、VS Build Tools（C++ 桌面开发） |
 
+## 下载安装包
+
+不想自己编译的话，直接拿打好的安装程序（Windows x64，当前用户安装，不需要管理员）：
+
+**[Releases · 最新版](https://github.com/Lumowo/fms-douyin-live/releases/latest)**
+
+首次运行会在程序目录生成 `config.json`，把里面的 `gameExe` 指向游戏本体即可。
+
 ## 快速开始
 
 开发模式：
