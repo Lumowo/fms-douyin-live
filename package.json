@@ -3,6 +3,7 @@
   "version": "0.3.0",
   "private": true,
   "description": "架空地图模拟器 抖音弹幕互动控制台",
+  "license": "GPL-3.0-or-later",
   "scripts": {
     "tauri": "tauri",
     "tauri:dev": "tauri dev",

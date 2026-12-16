@@ -122,4 +122,6 @@ docs/                       游戏 API 抓包与分级说明
 
 ## License
 
-未指定，默认保留所有权利。
+以 **GNU General Public License v3.0 或更高版本**（`GPL-3.0-or-later`）发布，全文见 [LICENSE](LICENSE)。
+
+可以自由使用、修改、商用，但分发（包括修改后的版本）必须以同样的许可证开源，且不提供任何担保。
