@@ -603,6 +603,24 @@
     border-color: rgba(224, 102, 75, .42); box-shadow: 0 4px 16px rgba(224, 102, 75, .16);
   }
   .tab-cards { width: 100%; }
+  /* 字号滑块：跟朱砂一个色，别用浏览器默认的蓝 */
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    height: 22px; padding: 0; border: 0; background: transparent;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 6px; border-radius: 999px;
+    background: rgba(255, 255, 255, .12);
+    border: 1px solid var(--line-2);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 15px; height: 15px; margin-top: -5px; border-radius: 50%;
+    background: #E0664B; border: 0; cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
+  }
+  html[data-theme="light"] input[type="range"]::-webkit-slider-runnable-track { background: rgba(92, 74, 49, .12); }
+  html[data-theme="light"] input[type="range"]::-webkit-slider-thumb { background: #A8352A; box-shadow: 0 2px 8px rgba(92, 74, 49, .32); }
   .tab-card { padding-bottom: 14px; }
   .tab-card > * { margin-left: 14px; margin-right: 14px; }
   .tab-card > .card-head { margin: 0; }
@@ -1340,6 +1358,7 @@
           <button class="card-tab" data-card-tab="quota">观众配额</button>
           <button class="card-tab" data-card-tab="narrator">AI 解说</button>
           <button class="card-tab" data-card-tab="likeReward">点赞奖励</button>
+          <button class="card-tab" data-card-tab="float">悬浮窗字号</button>
           <button class="card-tab" data-card-tab="shell">桌面与启动</button>
         </div>
         <div class="tab-cards">
@@ -1569,6 +1588,20 @@
             </label>
             <button class="btn primary full mt" id="saveShell">保存</button>
             <div class="hint mt">开机自启写入当前用户注册表；自动启动游戏仅在互动台自己启动服务时生效。</div>
+          </div>
+
+          <div class="card tab-card hidden" data-card-panel="float">
+            <div class="card-head"><h2>悬浮窗字号</h2><span class="hint" id="floatScaleValue">100%</span></div>
+            <div class="hint">互动动态、势力盘、玩法与礼物三个浮窗的字一起缩放。直播画面经平台压缩后小字容易糊，一般调到 130%–150% 就够。</div>
+            <label class="mt">字号</label>
+            <input id="floatScale" type="range" min="80" max="200" step="5" value="100" />
+            <div class="seg" id="floatPresets" style="display:inline-flex;margin:12px 0 0">
+              <button type="button" data-float-preset="100">标准</button>
+              <button type="button" data-float-preset="120">大</button>
+              <button type="button" data-float-preset="140">特大</button>
+              <button type="button" data-float-preset="170">巨大</button>
+            </div>
+            <div class="hint mt">拖一下立刻生效，已经开着的浮窗会跟着变；设置记在本机，重启互动台还在。字放大后内容会变长，浮窗往下拖大一点就行。</div>
           </div>
         </div>
         </div>
@@ -2948,6 +2981,42 @@ document.getElementById('saveShell').onclick = async () => {
   }
   loadState();
 };
+
+/* ---------- 悬浮窗字号 ----------
+   三个浮窗（互动动态 / 势力盘 / 玩法与礼物）共用同一个倍率，存在 localStorage，
+   窗口打开时自己读，改的时候再用 fms-font-scale 事件推给已开的窗。 */
+const FLOAT_SCALE_KEY = 'fms-float-scale';
+
+function floatScaleNow() {
+  try {
+    const v = parseFloat(localStorage.getItem(FLOAT_SCALE_KEY));
+    return Number.isFinite(v) ? Math.min(2, Math.max(0.8, v)) : 1;
+  } catch { return 1; }
+}
+
+function renderFloatScale(scale) {
+  const pct = Math.round(scale * 100);
+  document.getElementById('floatScale').value = String(pct);
+  document.getElementById('floatScaleValue').textContent = `${pct}%`;
+  document.querySelectorAll('#floatPresets button').forEach((btn) => {
+    btn.classList.toggle('on', Number(btn.dataset.floatPreset) === pct);
+  });
+}
+
+function setFloatScale(pct) {
+  const n = Number(pct);
+  if (!Number.isFinite(n)) return;
+  const scale = Math.min(2, Math.max(0.8, Math.round(n / 5) * 5 / 100));
+  try { localStorage.setItem(FLOAT_SCALE_KEY, String(scale)); } catch {}
+  renderFloatScale(scale);
+  try { window.__TAURI__?.event?.emit('fms-font-scale', scale).catch(() => {}); } catch {}
+}
+
+document.getElementById('floatScale').oninput = (event) => setFloatScale(event.target.value);
+document.querySelectorAll('#floatPresets button').forEach((btn) => {
+  btn.onclick = () => setFloatScale(btn.dataset.floatPreset);
+});
+renderFloatScale(floatScaleNow());
 
 renderTypeList();
 document.getElementById('typeAll').onclick = () => {

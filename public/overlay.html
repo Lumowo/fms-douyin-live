@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8" />
 <title>互动动态</title>
+<!-- 字号倍率要在第一帧之前落到 --fms-fs 上，否则会先小一下再变大 -->
+<script src="float-font.js"></script>
 <style>
+:root { --fms-fs: 1; }
 /* 互动动态 · 纸本舆图（与势力盘 / 玩法说明同一套质感） */
     /* 正文用「霞鹜文楷」（SIL OFL，免费商用），纸本手感 */
   @font-face {
@@ -48,23 +51,23 @@
   .head {
     position: relative; display: flex; align-items: center; justify-content: center;
     margin: 1px 0 9px; flex: 0 0 auto;
-    font-size: 14px; font-weight: 700;
+    font-size: calc(14px * var(--fms-fs)); font-weight: 700;
     letter-spacing: .3em; text-indent: .3em; color: #3A2F22;
     text-shadow: 0 1px 0 rgba(255, 252, 242, .85);
   }
   .head::after {
     content: "❖"; position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%);
-    font-size: 8px; color: rgba(168, 53, 42, .55); letter-spacing: 0; text-indent: 0;
+    font-size: calc(8px * var(--fms-fs)); color: rgba(168, 53, 42, .55); letter-spacing: 0; text-indent: 0;
   }
   .head .grip {
     position: absolute; left: 0; top: 50%; transform: translateY(-50%);
-    font-size: 12px; letter-spacing: 0; text-indent: 0;
+    font-size: calc(12px * var(--fms-fs)); letter-spacing: 0; text-indent: 0;
     color: rgba(70, 55, 35, .45); opacity: 0; transition: opacity .15s;
   }
   .head .close {
     position: absolute; right: 0; top: 50%; transform: translateY(-50%);
     -webkit-app-region: no-drag; border: 0; background: transparent;
-    color: rgba(70, 55, 35, .5); font-size: 12px; line-height: 1; padding: 3px 5px;
+    color: rgba(70, 55, 35, .5); font-size: calc(12px * var(--fms-fs)); line-height: 1; padding: 3px 5px;
     border-radius: 3px; cursor: pointer; opacity: 0; font-family: inherit;
     transition: opacity .15s, background .12s, color .12s;
   }
@@ -74,7 +77,7 @@
 
   #warn {
     flex: 0 0 auto; margin: 0 0 6px; padding: 3px 7px;
-    font-size: 11.5px; letter-spacing: .06em; color: #8F2C22;
+    font-size: calc(11.5px * var(--fms-fs)); letter-spacing: .06em; color: #8F2C22;
     background: rgba(168, 53, 42, .09);
     border-left: 2px solid #A8352A;
     border-radius: 2px;
@@ -106,7 +109,7 @@
     border: 1px solid rgba(168, 53, 42, .5);
     border-radius: 999px;
     background: rgba(250, 243, 228, .97);
-    color: #8F2C22; font-size: 11.5px; font-family: inherit; cursor: pointer;
+    color: #8F2C22; font-size: calc(11.5px * var(--fms-fs)); font-family: inherit; cursor: pointer;
     -webkit-app-region: no-drag;
     box-shadow: 0 4px 12px rgba(60, 44, 22, .3);
   }
@@ -120,7 +123,7 @@
     border-left: 2px solid rgba(168, 53, 42, .38);
     border-radius: 2px;
     background: rgba(255, 252, 242, .5);
-    font-size: 12.5px; line-height: 1.55;
+    font-size: calc(12.5px * var(--fms-fs)); line-height: 1.55;
     animation: rise .32s cubic-bezier(.2, .9, .3, 1);
   }
   .row .dot {
@@ -146,7 +149,7 @@
   #empty {
     flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
     border-top: 1px dashed rgba(120, 92, 52, .3);
-    font-size: 12.5px; letter-spacing: .16em; text-indent: .16em;
+    font-size: calc(12.5px * var(--fms-fs)); letter-spacing: .16em; text-indent: .16em;
     color: rgba(76, 60, 38, .45);
   }
   #empty.hidden { display: none; }
@@ -158,7 +161,7 @@
   .resize-corner {
     position: absolute; right: 1px; bottom: 1px; width: 16px; height: 16px;
     display: flex; align-items: center; justify-content: center;
-    font-size: 9px; color: rgba(110, 86, 50, .6);
+    font-size: calc(9px * var(--fms-fs)); color: rgba(110, 86, 50, .6);
     cursor: nwse-resize; touch-action: none; -webkit-app-region: no-drag;
     opacity: 0; transition: opacity .15s; z-index: 6;
   }
