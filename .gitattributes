@@ -1,0 +1,20 @@
+# 统一行尾，避免 Windows 上反复出现 CRLF 提示
+* text=auto
+
+*.rs text eol=lf
+*.toml text eol=lf
+*.html text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.css text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+LICENSE text eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
