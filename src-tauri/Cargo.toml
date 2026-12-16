@@ -2,7 +2,8 @@
 name = "fms-live"
 version = "0.4.0"
 edition = "2021"
-description = "FMS 互动台 — 纯 Tauri 2 桌面壳"
+description = "FMS 互动台 — 抖音弹幕与《架空地图模拟器》的直播互动桥"
+license = "GPL-3.0-or-later"
 default-run = "fms-live"
 
 [build-dependencies]

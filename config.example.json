@@ -1,0 +1,72 @@
+{
+  "gameExe": "D:\\Program Files\\Steam\\steamapps\\common\\FantasyMapSimulator\\v2\\FantasyMapSimulator.exe",
+  "debugPort": 9222,
+  "joinKeywords": [
+    "加入"
+  ],
+  "giftRules": {},
+  "army": {
+    "count": 1.0,
+    "unitKey": ""
+  },
+  "douyin": {
+    "roomId": "",
+    "host": "",
+    "cookie": ""
+  },
+  "likeReward": {
+    "threshold": 50,
+    "cooldownSeconds": 30,
+    "ladder": [
+      {
+        "at": 100,
+        "army": 1.0
+      },
+      {
+        "at": 300,
+        "army": 2.0
+      },
+      {
+        "at": 600,
+        "army": 3.0
+      },
+      {
+        "at": 1000,
+        "army": 5.0
+      }
+    ]
+  },
+  "autoStartGame": false,
+  "narrator": {
+    "enabled": false,
+    "voice": true,
+    "volume": 0.8,
+    "macroInterval": 180,
+    "eventGap": 8,
+    "focusOnEvent": false,
+    "idleInterval": 30,
+    "narrateTypes": [
+      "nation_destroyed",
+      "viewer"
+    ],
+    "ttsBackend": "edge",
+    "edgeVoice": "zh-CN-YunjianNeural",
+    "ttsFallback": true,
+    "ttsUrl": "http://127.0.0.1:9880/tts",
+    "refAudio": "",
+    "promptText": "",
+    "promptLang": "zh",
+    "textLang": "zh",
+    "speed": 1.0,
+    "installDir": ""
+  },
+  "focusOnAction": false,
+  "rules": {
+    "army": {
+      "enabled": true,
+      "perViewerMin": 6,
+      "targetCooldownS": 5,
+      "maxAmount": 20
+    }
+  }
+}
